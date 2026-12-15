@@ -1,0 +1,179 @@
+import type { TFunction } from 'i18next';
+import type { Additive, AllergenId, ExtractedLabel, Finding } from '@/types';
+
+export function translateAllergenName(allergen: AllergenId, t: TFunction): string {
+  return t(`profile.allergens.${allergen}.label`, { defaultValue: allergen });
+}
+
+export function translateFinding(finding: Finding, t: TFunction): { title: string; detail: string } {
+  const key = finding.i18nKey;
+  const p = finding.i18nParams ?? {};
+
+  if (key === 'finding.allergen_confirmed_both' || key === 'finding.allergen_confirmed_declared' || key === 'finding.allergen_confirmed_ingredient') {
+    const allergenId = String(p.allergen ?? '') as AllergenId;
+    const allergenLabel = allergenId ? translateAllergenName(allergenId, t) : String(p.allergen ?? '');
+    const titleKey =
+      key === 'finding.allergen_confirmed_both'
+        ? 'findings.allergen_confirmed_both_title'
+        : key === 'finding.allergen_confirmed_declared'
+          ? 'findings.allergen_confirmed_declared_title'
+          : 'findings.allergen_confirmed_ingredient_title';
+
+    const evidenceParts: string[] = [];
+    if (p.declared) evidenceParts.push(t('findings.evidenceDeclared', { value: String(p.declared) }));
+    if (p.ingredients) evidenceParts.push(t('findings.evidenceIngredients', { value: String(p.ingredients) }));
+    if (p.precautionary) evidenceParts.push(t('findings.evidencePrecautionary', { value: String(p.precautionary) }));
+
+    return {
+      title: t(titleKey, { allergen: allergenLabel, ingredients: String(p.ingredients ?? '') }),
+      detail: t('findings.allergen_confirmed_detail', {
+        allergen: allergenLabel,
+        evidence: evidenceParts.join(''),
+      }),
+    };
+  }
+
+  if (key === 'finding.allergen_precautionary') {
+    const allergenId = String(p.allergen ?? '') as AllergenId;
+    const allergenLabel = allergenId ? translateAllergenName(allergenId, t) : String(p.allergen ?? '');
+    return {
+      title: t('findings.allergen_precautionary_title', { allergen: allergenLabel }),
+      detail: t('findings.allergen_precautionary_detail', {
+        allergen: allergenLabel,
+        notice: String(p.notice ?? ''),
+      }),
+    };
+  }
+
+  if (key === 'finding.allergen_uncertain') {
+    const allergenId = String(p.allergen ?? '') as AllergenId;
+    const allergenLabel = allergenId ? translateAllergenName(allergenId, t) : String(p.allergen ?? '');
+    const ambToken = String(p.ambiguousToken ?? '');
+    const ingredient = String(p.ingredient ?? '');
+    const why = ambToken
+      ? t(`ambiguous.${ambToken}`, { defaultValue: t('ambiguous.generic', { ingredient }) })
+      : t('ambiguous.generic', { ingredient });
+    return {
+      title: t('findings.allergen_uncertain_title', { ingredient, allergen: allergenLabel }),
+      detail: t('findings.allergen_uncertain_detail', { why, allergen: allergenLabel }),
+    };
+  }
+
+  const directMap: Record<string, [string, string]> = {
+    'finding.diet_vegan': ['findings.diet_vegan_title', 'findings.diet_vegan_detail'],
+    'finding.diet_lactose_free': ['findings.diet_lactose_free_title', 'findings.diet_lactose_free_detail'],
+    'finding.diet_gluten_free': ['findings.diet_gluten_free_title', 'findings.diet_gluten_free_detail'],
+    'finding.expiry_expired': ['findings.expiry_expired_title', 'findings.expiry_expired_detail'],
+    'finding.expiry_soon': ['findings.expiry_soon_title', 'findings.expiry_soon_detail'],
+    'finding.expiry_uncertain': ['findings.expiry_uncertain_title', 'findings.expiry_uncertain_detail'],
+    'finding.expiry_unknown': ['findings.expiry_unknown_title', 'findings.expiry_unknown_detail'],
+    'finding.sugar_high': ['findings.sugar_high_title', 'findings.sugar_high_detail'],
+    'finding.sugar_moderate': ['findings.sugar_moderate_title', 'findings.sugar_moderate_detail'],
+    'finding.sugar_low': ['findings.sugar_low_title', 'findings.sugar_low_detail'],
+    'finding.sugar_unclear': ['findings.sugar_unclear_title', 'findings.sugar_unclear_detail'],
+    'finding.sodium_high': ['findings.sodium_high_title', 'findings.sodium_high_detail'],
+    'finding.sodium_moderate': ['findings.sodium_moderate_title', 'findings.sodium_moderate_detail'],
+    'finding.sodium_low': ['findings.sodium_low_title', 'findings.sodium_low_detail'],
+    'finding.sodium_unclear': ['findings.sodium_unclear_title', 'findings.sodium_unclear_detail'],
+    'finding.low_confidence': ['findings.low_confidence_title', 'findings.low_confidence_detail'],
+    'finding.additives_unreliable': ['findings.additives_unreliable_title', 'findings.additives_unreliable_detail'],
+    'finding.ingredients_missing': ['findings.ingredients_missing_title', 'findings.ingredients_missing_detail'],
+    'finding.not_guarantee': ['findings.not_guarantee_title', 'findings.not_guarantee_detail'],
+  };
+
+  if (key && directMap[key]) {
+    const [tKey, dKey] = directMap[key];
+    return {
+      title: t(tKey, p),
+      detail: t(dKey, p),
+    };
+  }
+
+  if (key === 'finding.unreadable_fields') {
+    const rawFields = String(p.fields ?? '')
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((f) => translateUnreadableField(f, t))
+      .join(', ');
+    return {
+      title: t('findings.unreadable_fields_title', { fields: rawFields }),
+      detail: t('findings.unreadable_fields_detail'),
+    };
+  }
+
+  // Fallback for legacy scans stored in localStorage without i18nKey
+  if (finding.title === 'This check is not a guarantee') {
+    return {
+      title: t('findings.not_guarantee_title'),
+      detail: t('findings.not_guarantee_detail'),
+    };
+  }
+  if (finding.title === 'No expiry date detected') {
+    return {
+      title: t('findings.expiry_unknown_title'),
+      detail: t('findings.expiry_unknown_detail'),
+    };
+  }
+  if (finding.title === 'Ingredient list could not be read') {
+    return {
+      title: t('findings.ingredients_missing_title'),
+      detail: t('findings.ingredients_missing_detail'),
+    };
+  }
+
+  return { title: finding.title, detail: finding.detail };
+}
+
+export function translateAdditiveNote(additive: Additive, t: TFunction): string {
+  const code = (additive.code || '').toUpperCase().replace(/\s+/g, '');
+  if (additive.note === 'E-number additive (not in reference list)') {
+    return t('additives.unknownE');
+  }
+  if (additive.note === 'Detected on label') {
+    return t('additives.generic');
+  }
+  return t(`additives.${code}`, { defaultValue: additive.note || t('additives.generic') });
+}
+
+export function translateExpirySummary(expiry: ExtractedLabel['expiry'], t: TFunction): { headline: string; note?: string } {
+  const dateText = expiry.text ?? expiry.iso ?? '';
+  let headline: string;
+  switch (expiry.status) {
+    case 'expired':
+      headline = t('results.expiry.expired', { date: dateText });
+      break;
+    case 'soon':
+      headline = t('results.expiry.soon', { date: dateText });
+      break;
+    case 'ok':
+      headline = t('results.expiry.ok', { date: dateText });
+      break;
+    case 'uncertain':
+      headline = t('results.expiry.uncertain', { date: dateText || t('results.expiry.unclearFallback') });
+      break;
+    default:
+      headline = t('results.expiry.unknown');
+  }
+
+  let note = expiry.note;
+  if (expiry.precision === 'month' && expiry.note && expiry.iso) {
+    note = t('results.expiry.monthOnlyNote', { date: expiry.text ?? expiry.iso });
+  }
+  return { headline, note };
+}
+
+export function translateUnreadableField(field: string, t: TFunction): string {
+  return t(`unreadableFieldNames.${field}`, { defaultValue: field });
+}
+
+export function translateTimeAgo(iso: string, t: TFunction): string {
+  const diff = Date.now() - new Date(iso).getTime();
+  const mins = Math.max(0, Math.round(diff / 60000));
+  if (mins < 1) return t('time.justNow');
+  if (mins < 60) return t('time.minsAgo', { count: mins });
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return t('time.hoursAgo', { count: hrs });
+  const days = Math.round(hrs / 24);
+  return t('time.daysAgo', { count: days });
+}

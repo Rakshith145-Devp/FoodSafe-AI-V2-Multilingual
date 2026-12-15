@@ -1,0 +1,10 @@
+{
+  "name": "FoodSafe AI",
+  "description": "Scan packaged-food labels and check them against your allergy and health profile.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
