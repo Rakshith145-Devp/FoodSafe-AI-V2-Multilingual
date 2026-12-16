@@ -2,32 +2,51 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Barcode,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   CircleDot,
   Clock,
+  ExternalLink,
   Info,
   Leaf,
   MessageSquareText,
+  Pencil,
+  ReceiptText,
   RefreshCw,
+  Scale,
   Send,
   ShieldAlert,
   Sparkles,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { SyncStatusBadge } from '@/components/ConnectionBanner';
 import { getLanguageOption } from '@/i18n/languages';
-import { summarizeAllergens, type AllergenClassification } from '@/lib/analysis';
+import { createScanResult, summarizeAllergens, type AllergenClassification } from '@/lib/analysis';
+import { evaluateLabelCompleteness, type CompletenessItemState } from '@/lib/completeness';
 import { askProductQuestion, fetchAiSummaryExplanation } from '@/lib/explain';
 import {
   translateAdditiveNote,
   translateAllergenName,
   translateExpirySummary,
   translateFinding,
+  translateIngredientInsight,
   translateUnreadableField,
+  translateVerdictExplanation,
 } from '@/lib/i18nFormatters';
+import { fetchOpenFoodFactsProduct } from '@/lib/openfoodfacts';
 import { Card, SectionTitle, VERDICT_STYLE, VerdictBadge, cn, formatDate } from '@/lib/ui';
-import type { AiExplanation, Finding, LanguageCode, Profile, ScanResult } from '@/types';
+import type {
+  Additive,
+  AiExplanation,
+  ConnectionMode,
+  Finding,
+  IngredientInsight,
+  LanguageCode,
+  Profile,
+  ScanResult,
+} from '@/types';
 
 const ALLERGEN_CLASS_STYLE: Record<AllergenClassification, string> = {
   confirmed: 'text-[#8F201B] bg-[#FDF3F2] border-[#F2C9C5]',
@@ -41,6 +60,19 @@ const FINDING_SURFACE = {
   caution: 'border-[#F3DA9E] bg-[#FEF9EC] text-[#663D06]',
   safe: 'border-[#C5DACA] bg-[#EEF5F0] text-[#173B2D]',
 } as const;
+
+const COMPLETENESS_STYLE = {
+  complete: 'border-[#C5DACA] bg-[#EEF5F0] text-[#1E4D3B]',
+  partial: 'border-[#F3DA9E] bg-[#FEF9EC] text-[#8A5308]',
+  insufficient: 'border-[#F2C9C5] bg-[#FDF3F2] text-[#8F201B]',
+} as const;
+
+const INSIGHT_CHIP_STYLE: Record<IngredientInsight['status'], string> = {
+  confirmed_allergen: 'border-[#E5ACA8] bg-[#FDF3F2] text-[#8F201B] hover:bg-[#FAE6E4]',
+  possible_match: 'border-[#E8C57B] bg-[#FEF9EC] text-[#8A5308] hover:bg-[#FDF1D3]',
+  recognized: 'border-[#E3E7E1] bg-[#FAF9F6] text-[#1B2420] hover:bg-[#EEF5F0]',
+  unknown: 'border-dashed border-[#C7D0C9] bg-white text-[#526058] hover:bg-[#F3F6F4]',
+};
 
 function FindingRow({ finding }: { finding: Finding }) {
   const { t } = useTranslation();
@@ -61,19 +93,56 @@ interface Props {
   result: ScanResult | null;
   profile: Profile;
   language: LanguageCode;
+  connectionMode: ConnectionMode;
+  syncConsent: boolean;
+  isOnline: boolean;
+  canCompare?: boolean;
   onCacheExplanation: (scanId: string, explanation: AiExplanation) => void;
+  onUpdateScan: (updated: ScanResult) => void;
+  onAiUnavailable: (reason?: string) => void;
+  onAiAvailable: () => void;
   onGoToScan: () => void;
+  onCompare?: (scanId: string) => void;
 }
+
+const COMPLETENESS_ITEM_STYLE: Record<CompletenessItemState, string> = {
+  read: 'border-[#C5DACA] bg-[#EEF5F0] text-[#1E4D3B]',
+  partial: 'border-[#F3DA9E] bg-[#FEF9EC] text-[#8A5308]',
+  absent: 'border-[#D4DDD6] bg-[#FAF9F6] text-[#526058]',
+  unreadable_low_confidence: 'border-[#F2C9C5] bg-[#FDF3F2] text-[#8F201B]',
+};
+
+const PACK_FIELD_STATE_STYLE: Record<'detected' | 'not_detected' | 'unreadable', string> = {
+  detected: 'border-[#C5DACA] bg-[#EEF5F0] text-[#1E4D3B]',
+  not_detected: 'border-[#D4DDD6] bg-white text-[#526058]',
+  unreadable: 'border-[#F2C9C5] bg-[#FDF3F2] text-[#8F201B]',
+};
 
 export default function ResultsScreen({
   result,
   profile,
   language,
+  connectionMode,
+  syncConsent,
+  isOnline,
+  canCompare = false,
   onCacheExplanation,
+  onUpdateScan,
+  onAiUnavailable,
+  onAiAvailable,
   onGoToScan,
+  onCompare,
 }: Props) {
   const { t } = useTranslation();
-  const [showRawText, setShowRawText] = useState(false);
+  const [showRawText, setShowRawText] = useState(() => result?.source === 'ocr');
+  const [editingText, setEditingText] = useState(false);
+  const [editedName, setEditedName] = useState('');
+  const [editedText, setEditedText] = useState('');
+  const [selectedInsightIdx, setSelectedInsightIdx] = useState<number | null>(null);
+  const [selectedAdditiveIdx, setSelectedAdditiveIdx] = useState<number | null>(null);
+  const [barcodeInput, setBarcodeInput] = useState('');
+  const [offLoading, setOffLoading] = useState(false);
+  const [offError, setOffError] = useState<string | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
@@ -83,15 +152,28 @@ export default function ResultsScreen({
 
   const cachedExplanation = result?.aiExplanations?.[language];
 
+  const resultProductName = result?.productName;
+  const resultRawText = result?.rawText;
+
   useEffect(() => {
     setAskAnswer(null);
     setAskError(null);
     setQuestion('');
     setAiError(null);
-  }, [result?.id, language]);
+    setEditingText(false);
+    setSelectedInsightIdx(null);
+    setSelectedAdditiveIdx(null);
+    setOffError(null);
+    setBarcodeInput(result?.openFoodFacts?.barcode ?? '');
+    setShowRawText(result?.source === 'ocr');
+    if (resultProductName !== undefined && resultRawText !== undefined) {
+      setEditedName(resultProductName);
+      setEditedText(resultRawText);
+    }
+  }, [result?.id, result?.source, resultProductName, resultRawText, result?.openFoodFacts?.barcode, language]);
 
   useEffect(() => {
-    if (!result || cachedExplanation) {
+    if (!result || cachedExplanation || !isOnline || connectionMode !== 'online-ai-ready') {
       setAiLoading(false);
       return;
     }
@@ -102,12 +184,15 @@ export default function ResultsScreen({
     fetchAiSummaryExplanation(result, profile, language, controller.signal)
       .then((exp) => {
         if (!controller.signal.aborted) {
+          onAiAvailable();
           onCacheExplanation(result.id, exp);
         }
       })
       .catch((err) => {
         if (!controller.signal.aborted) {
-          setAiError(err instanceof Error ? err.message : t('results.aiAssistant.unavailable'));
+          const msg = err instanceof Error ? err.message : t('results.aiAssistant.unavailable');
+          onAiUnavailable(msg);
+          setAiError(msg);
         }
       })
       .finally(() => {
@@ -117,7 +202,20 @@ export default function ResultsScreen({
       });
 
     return () => controller.abort();
-  }, [result?.id, language, cachedExplanation, onCacheExplanation, profile, result, t]);
+  }, [
+    result?.id,
+    result?.updatedAt,
+    language,
+    cachedExplanation,
+    isOnline,
+    connectionMode,
+    onCacheExplanation,
+    onAiAvailable,
+    onAiUnavailable,
+    profile,
+    result,
+    t,
+  ]);
 
   if (!result) {
     return (
@@ -148,6 +246,25 @@ export default function ResultsScreen({
   const allergenSummaries = summarizeAllergens(result.extracted);
   const langOption = getLanguageOption(language);
 
+  const insights: IngredientInsight[] = result.extracted.ingredientInsights ?? [];
+  const insightCounts = {
+    confirmed: insights.filter((i) => i.status === 'confirmed_allergen').length,
+    possible: insights.filter((i) => i.status === 'possible_match').length,
+    recognized: insights.filter((i) => i.status === 'recognized').length,
+    unknown: insights.filter((i) => i.status === 'unknown').length,
+  };
+  const selectedInsight =
+    selectedInsightIdx !== null && insights[selectedInsightIdx]
+      ? insights[selectedInsightIdx]
+      : null;
+
+  const completeness = result.extracted.analysisCompleteness ?? 'complete';
+  const completenessReport = evaluateLabelCompleteness(result);
+  const selectedAdditive: Additive | null =
+    selectedAdditiveIdx !== null && result.extracted.additives[selectedAdditiveIdx]
+      ? result.extracted.additives[selectedAdditiveIdx]
+      : null;
+
   const sourceLabel =
     result.source === 'gemini'
       ? t('results.sourceGemini')
@@ -155,23 +272,53 @@ export default function ResultsScreen({
         ? result.fallbackUsed
           ? t('results.sourceOcrFallback')
           : t('results.sourceOcr')
-        : t('results.sourceSample');
+        : result.source === 'openfoodfacts'
+          ? t('results.sourceOpenFoodFacts')
+          : t('results.sourceSample');
 
-  const whyVerdictCopy =
-    result.verdict === 'danger'
-      ? t('verdict.whyDanger')
-      : result.verdict === 'caution'
-        ? t('verdict.whyCaution')
-        : t('verdict.whySafe');
+  const whyVerdictCopy = translateVerdictExplanation(result, t);
+
+  const handleOffLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = barcodeInput.replace(/[\s-]/g, '').trim();
+    if (!cleaned || offLoading) return;
+    if (!isOnline || connectionMode === 'offline-local') {
+      setOffError(t('openFoodFacts.offlineNote'));
+      return;
+    }
+    setOffLoading(true);
+    setOffError(null);
+    try {
+      const product = await fetchOpenFoodFactsProduct(cleaned);
+      // Supplementary attachment only: never overwrite package-extracted text, allergens, expiry, or verdict.
+      onUpdateScan({
+        ...result,
+        openFoodFacts: product,
+      });
+    } catch (err) {
+      setOffError(err instanceof Error ? err.message : t('openFoodFacts.lookupFailed'));
+    } finally {
+      setOffLoading(false);
+    }
+  };
 
   const handleRefreshAi = () => {
     if (aiLoading) return;
+    if (!isOnline || connectionMode === 'offline-local') {
+      setAiError(t('connectivity.aiRequiresInternet'));
+      return;
+    }
     setAiLoading(true);
     setAiError(null);
     fetchAiSummaryExplanation(result, profile, language)
-      .then((exp) => onCacheExplanation(result.id, exp))
+      .then((exp) => {
+        onAiAvailable();
+        onCacheExplanation(result.id, exp);
+      })
       .catch((err) => {
-        setAiError(err instanceof Error ? err.message : t('results.aiAssistant.unavailable'));
+        const msg = err instanceof Error ? err.message : t('results.aiAssistant.unavailable');
+        onAiUnavailable(msg);
+        setAiError(msg);
       })
       .finally(() => setAiLoading(false));
   };
@@ -180,22 +327,59 @@ export default function ResultsScreen({
     e.preventDefault();
     const trimmed = question.trim();
     if (!trimmed || askLoading) return;
+    if (!isOnline || connectionMode === 'offline-local') {
+      setAskError(t('connectivity.aiRequiresInternet'));
+      return;
+    }
     setAskLoading(true);
     setAskError(null);
     try {
       const res = await askProductQuestion(result, profile, language, trimmed);
+      onAiAvailable();
       setAskAnswer({ q: trimmed, a: res.answer });
       setQuestion('');
     } catch {
+      onAiUnavailable();
       setAskError(t('results.aiAssistant.askError'));
     } finally {
       setAskLoading(false);
     }
   };
 
+  const handleReanalyze = () => {
+    const cleanedText = editedText.trim();
+    if (!cleanedText) return;
+    const reanalyzed = createScanResult({
+      rawText: cleanedText,
+      source: result.source === 'sample' ? 'sample' : 'ocr',
+      confidence: result.ocrConfidence,
+      thumbUrl: result.thumbUrl,
+      thumbUrls: result.thumbUrls,
+      photoCount: result.photoCount,
+      fallbackUsed: result.fallbackUsed,
+      fallbackReason: result.fallbackReason,
+      profile,
+      fallbackName: editedName.trim() || result.productName,
+    });
+    const updated: ScanResult = {
+      ...reanalyzed,
+      id: result.id,
+      createdAt: result.createdAt,
+      updatedAt: new Date().toISOString(),
+      productName: editedName.trim() || reanalyzed.productName,
+      correctedManually: true,
+      aiExplanations: undefined,
+      ownerId: result.ownerId,
+      syncStatus: result.syncStatus,
+    };
+    setEditingText(false);
+    setSelectedInsightIdx(null);
+    onUpdateScan(updated);
+  };
+
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <button
           type="button"
           onClick={onGoToScan}
@@ -204,6 +388,17 @@ export default function ResultsScreen({
           <ArrowLeft className="h-4 w-4" />
           <span>{t('results.backToScan')}</span>
         </button>
+
+        {canCompare && onCompare && (
+          <button
+            type="button"
+            onClick={() => onCompare(result.id)}
+            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#D4DDD6] bg-white px-3.5 py-2 text-xs font-semibold text-[#1E4D3B] transition hover:bg-[#EEF5F0]"
+          >
+            <Scale className="h-3.5 w-3.5" />
+            <span>{t('compare.compareWithAnother')}</span>
+          </button>
+        )}
       </div>
 
       <Card className={cn('overflow-hidden', s.border)}>
@@ -222,22 +417,39 @@ export default function ResultsScreen({
             )}
 
             <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-3">
+              <div className="flex flex-wrap items-center gap-2.5">
                 <VerdictBadge verdict={result.verdict} />
-                <span className="text-xs font-medium text-[#526058]">
-                  {sourceLabel}
-                  {result.photoCount && result.photoCount > 1 && (
-                    <>
-                      <span aria-hidden="true"> · </span>
-                      {t('results.photosCount', { count: result.photoCount })}
-                    </>
+                <SyncStatusBadge
+                  status={result.syncStatus}
+                  connectionMode={connectionMode}
+                  syncConsent={syncConsent}
+                />
+                <span
+                  className={cn(
+                    'rounded-md border px-2 py-0.5 text-[11px] font-semibold',
+                    COMPLETENESS_STYLE[completeness]
                   )}
+                >
+                  {t(`completeness.${completeness}`)}
                 </span>
+                {result.correctedManually && (
+                  <span className="rounded-md border border-[#C5DACA] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1E4D3B]">
+                    {t('editText.correctedBadge')}
+                  </span>
+                )}
               </div>
               <h2 className="mt-2.5 font-display text-xl font-extrabold text-[#1B2420] sm:text-2xl [text-wrap:balance]">
                 {result.productName}
               </h2>
               <p className="mt-1 text-xs text-[#526058]">
+                <span>{sourceLabel}</span>
+                {result.photoCount && result.photoCount > 1 && (
+                  <>
+                    <span aria-hidden="true"> · </span>
+                    {t('results.photosCount', { count: result.photoCount })}
+                  </>
+                )}
+                <span aria-hidden="true"> · </span>
                 {formatDate(result.createdAt, langOption.htmlLang)}
                 {result.ocrConfidence !== undefined && (
                   <>
@@ -282,6 +494,26 @@ export default function ResultsScreen({
             </div>
           )}
 
+          {result.ocrConfidence !== undefined && result.ocrConfidence < 55 && (
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#F3DA9E] bg-[#FEF9EC] p-4">
+              <div className="flex min-w-0 flex-1 items-start gap-2.5 text-xs leading-relaxed text-[#7A4907]">
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
+                <span>
+                  {t('results.lowConfidenceRetakeNotice', {
+                    confidence: Math.round(result.ocrConfidence),
+                  })}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={onGoToScan}
+                className="min-h-[38px] shrink-0 rounded-xl border border-[#D9A74A] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#8A5308] transition hover:bg-[#FEF4D6]"
+              >
+                {t('results.retakeCta')}
+              </button>
+            </div>
+          )}
+
           {result.thumbUrls && result.thumbUrls.length > 1 && (
             <div className="flex gap-2.5 overflow-x-auto pb-1">
               {result.thumbUrls.map((url, idx) => (
@@ -298,11 +530,44 @@ export default function ResultsScreen({
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <div className="flex items-start gap-3 rounded-xl border border-[#E3E7E1] bg-[#FAF9F6] p-4">
               <Clock className="mt-0.5 h-5 w-5 shrink-0 text-[#3B5E4C]" />
-              <div>
-                <p className="text-sm font-bold text-[#1B2420]">{t('results.expiry.title')}</p>
+              <div className="min-w-0 flex-1">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-[#1B2420]">{t('results.expiry.title')}</p>
+                  <span
+                    className={cn(
+                      'rounded-md border px-2 py-0.5 text-[11px] font-semibold',
+                      PACK_FIELD_STATE_STYLE[
+                        result.extracted.expiry.status === 'ok' ||
+                        result.extracted.expiry.status === 'soon' ||
+                        result.extracted.expiry.status === 'expired'
+                          ? 'detected'
+                          : result.extracted.expiry.status === 'uncertain' || completenessReport.lowClarity
+                            ? 'unreadable'
+                            : 'not_detected'
+                      ]
+                    )}
+                  >
+                    {t(
+                      `results.packDetails.states.${
+                        result.extracted.expiry.status === 'ok' ||
+                        result.extracted.expiry.status === 'soon' ||
+                        result.extracted.expiry.status === 'expired'
+                          ? 'detected'
+                          : result.extracted.expiry.status === 'uncertain' || completenessReport.lowClarity
+                            ? 'unreadable'
+                            : 'not_detected'
+                      }`
+                    )}
+                  </span>
+                </div>
                 <p className="mt-0.5 text-sm font-medium text-[#2F3E37]">{expirySummary.headline}</p>
                 {expirySummary.note && (
                   <p className="mt-1 text-xs leading-relaxed text-[#526058]">{expirySummary.note}</p>
+                )}
+                {result.extracted.shelfLife && result.extracted.expiry.status === 'unknown' && (
+                  <p className="mt-1 text-xs leading-relaxed text-[#526058]">
+                    {t('results.expiry.shelfLifeNotComputed')}
+                  </p>
                 )}
               </div>
             </div>
@@ -319,6 +584,78 @@ export default function ResultsScreen({
                   {result.extracted.sodiumMgPer100g !== undefined
                     ? t('results.nutrition.sodiumValue', { value: Math.round(result.extracted.sodiumMgPer100g) })
                     : t('results.nutrition.sodiumMissing')}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border border-[#E3E7E1] bg-[#FAF9F6] p-4">
+            <div className="mb-3 flex items-center gap-2">
+              <ReceiptText className="h-4 w-4 shrink-0 text-[#3B5E4C]" />
+              <p className="text-sm font-bold text-[#1B2420]">{t('results.packDetails.title')}</p>
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border border-[#E3E7E1] bg-white p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#526058]">{t('results.packDetails.mrpLabel')}</span>
+                  <span
+                    className={cn(
+                      'rounded-md border px-1.5 py-0.5 text-[10px] font-semibold',
+                      PACK_FIELD_STATE_STYLE[completenessReport.packDetails.mrp]
+                    )}
+                  >
+                    {t(`results.packDetails.states.${completenessReport.packDetails.mrp}`)}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm font-semibold text-[#1B2420] tabular-nums">
+                  {result.extracted.mrp?.text ??
+                    (completenessReport.packDetails.mrp === 'unreadable'
+                      ? t('results.packDetails.unreadableValue')
+                      : t('results.packDetails.notDetectedValue'))}
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-[#E3E7E1] bg-white p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#526058]">
+                    {result.extracted.manufacturingDate?.kind === 'packed'
+                      ? t('results.packDetails.packedLabel')
+                      : t('results.packDetails.mfgLabel')}
+                  </span>
+                  <span
+                    className={cn(
+                      'rounded-md border px-1.5 py-0.5 text-[10px] font-semibold',
+                      PACK_FIELD_STATE_STYLE[completenessReport.packDetails.manufacturingDate]
+                    )}
+                  >
+                    {t(`results.packDetails.states.${completenessReport.packDetails.manufacturingDate}`)}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm font-semibold text-[#1B2420] tabular-nums">
+                  {result.extracted.manufacturingDate?.text ??
+                    (completenessReport.packDetails.manufacturingDate === 'unreadable'
+                      ? t('results.packDetails.unreadableValue')
+                      : t('results.packDetails.notDetectedValue'))}
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-[#E3E7E1] bg-white p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#526058]">{t('results.packDetails.shelfLifeLabel')}</span>
+                  <span
+                    className={cn(
+                      'rounded-md border px-1.5 py-0.5 text-[10px] font-semibold',
+                      PACK_FIELD_STATE_STYLE[completenessReport.packDetails.shelfLife]
+                    )}
+                  >
+                    {t(`results.packDetails.states.${completenessReport.packDetails.shelfLife}`)}
+                  </span>
+                </div>
+                <p className="mt-1 text-sm font-semibold text-[#1B2420]">
+                  {result.extracted.shelfLife ??
+                    (completenessReport.packDetails.shelfLife === 'unreadable'
+                      ? t('results.packDetails.unreadableValue')
+                      : t('results.packDetails.notDetectedValue'))}
                 </p>
               </div>
             </div>
@@ -386,7 +723,7 @@ export default function ResultsScreen({
           title={t('results.aiAssistant.title')}
           subtitle={t('results.aiAssistant.subtitle')}
           action={
-            !aiLoading ? (
+            !aiLoading && isOnline && connectionMode === 'online-ai-ready' ? (
               <button
                 type="button"
                 onClick={handleRefreshAi}
@@ -405,7 +742,13 @@ export default function ResultsScreen({
           </div>
         )}
 
-        {!aiLoading && aiError && !cachedExplanation && (
+        {!aiLoading && !cachedExplanation && (!isOnline || connectionMode !== 'online-ai-ready') && (
+          <p className="rounded-xl border border-[#E3E7E1] bg-[#FAF9F6] p-4 text-sm text-[#526058]">
+            {t('connectivity.aiRequiresInternet')}
+          </p>
+        )}
+
+        {!aiLoading && aiError && !cachedExplanation && isOnline && connectionMode === 'online-ai-ready' && (
           <p className="rounded-xl border border-[#E3E7E1] bg-[#FAF9F6] p-4 text-sm text-[#526058]">
             {t('results.aiAssistant.unavailable')}
           </p>
@@ -456,12 +799,13 @@ export default function ResultsScreen({
               type="text"
               value={question}
               onChange={(e) => setQuestion(e.target.value)}
+              disabled={!isOnline || connectionMode === 'offline-local'}
               placeholder={t('results.aiAssistant.askPlaceholder')}
-              className="min-h-[44px] flex-1 rounded-xl border border-[#D4DDD6] bg-white px-4 py-2 text-sm text-[#1B2420] outline-none transition focus:border-[#1E4D3B] focus:ring-2 focus:ring-[#1E4D3B]/15"
+              className="min-h-[44px] flex-1 rounded-xl border border-[#D4DDD6] bg-white px-4 py-2 text-sm text-[#1B2420] outline-none transition focus:border-[#1E4D3B] focus:ring-2 focus:ring-[#1E4D3B]/15 disabled:bg-[#F3F6F4] disabled:text-[#7A8C82]"
             />
             <button
               type="submit"
-              disabled={askLoading || question.trim().length < 2}
+              disabled={askLoading || question.trim().length < 2 || !isOnline || connectionMode === 'offline-local'}
               className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#1E4D3B] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#163A2C] disabled:opacity-50 whitespace-nowrap"
             >
               <Send className="h-4 w-4" />
@@ -495,10 +839,100 @@ export default function ResultsScreen({
         <SectionTitle title={t('results.detailsTitle')} />
         <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <div>
-            <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-[#526058]">
-              {t('results.ingredientsCount', { count: result.extracted.ingredients.length })}
-            </p>
-            {result.extracted.ingredients.length > 0 ? (
+            <div className="mb-2.5 flex flex-wrap items-baseline justify-between gap-2">
+              <p className="text-xs font-bold uppercase tracking-wide text-[#526058]">
+                {t('results.ingredientsCount', { count: result.extracted.ingredients.length })}
+              </p>
+              {insights.length > 0 && (
+                <p className="text-[11px] font-medium text-[#526058]">
+                  {t('ingredientCategories.summaryCounts', insightCounts)}
+                </p>
+              )}
+            </div>
+
+            {insights.length > 0 ? (
+              <div className="space-y-3">
+                <div className="flex flex-wrap gap-2">
+                  {insights.map((insight, i) => (
+                    <button
+                      key={i}
+                      type="button"
+                      onClick={() => setSelectedInsightIdx((prev) => (prev === i ? null : i))}
+                      className={cn(
+                        'rounded-lg border px-2.5 py-1 text-xs font-medium transition',
+                        INSIGHT_CHIP_STYLE[insight.status],
+                        selectedInsightIdx === i && 'ring-2 ring-[#1E4D3B]/30'
+                      )}
+                    >
+                      {insight.name}
+                    </button>
+                  ))}
+                </div>
+
+                {selectedInsight && (() => {
+                  const formatted = translateIngredientInsight(selectedInsight, t);
+                  const allergenConn = selectedInsight.allergenConnection;
+                  const connLabel =
+                    allergenConn?.allergen && allergenConn.certainty === 'confirmed'
+                      ? t('explainIngredients.allergenConfirmed', {
+                          allergen: translateAllergenName(allergenConn.allergen, t),
+                        })
+                      : allergenConn?.allergen && allergenConn.certainty === 'possible'
+                        ? t('explainIngredients.allergenPossible', {
+                            allergen: translateAllergenName(allergenConn.allergen, t),
+                          })
+                        : t('explainIngredients.allergenNone');
+                  const confidenceVal =
+                    selectedInsight.detectionConfidence ??
+                    (typeof result.ocrConfidence === 'number' ? Math.round(result.ocrConfidence) : 95);
+                  return (
+                    <div className="rounded-xl border border-[#D4DDD6] bg-[#FAF9F6] p-4 text-xs space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="text-sm font-bold text-[#1B2420]">
+                          {selectedInsight.commonName ?? selectedInsight.name}
+                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <span className="rounded-md border border-[#D4DDD6] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#3B5E4C]">
+                            {formatted.categoryLabel}
+                          </span>
+                          <span className="rounded-md border border-[#D4DDD6] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#1B2420]">
+                            {formatted.statusLabel}
+                          </span>
+                        </div>
+                      </div>
+                      <dl className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                        <div>
+                          <dt className="font-semibold text-[#526058]">{t('explainIngredients.originalTerm')}</dt>
+                          <dd className="text-[#1B2420]">{selectedInsight.originalTerm ?? selectedInsight.name}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-[#526058]">{t('explainIngredients.commonName')}</dt>
+                          <dd className="text-[#1B2420]">{selectedInsight.commonName ?? selectedInsight.name}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-[#526058]">{t('explainIngredients.allergenLink')}</dt>
+                          <dd className="text-[#1B2420]">{connLabel}</dd>
+                        </div>
+                        <div>
+                          <dt className="font-semibold text-[#526058]">{t('explainIngredients.confidence')}</dt>
+                          <dd className="text-[#1B2420] tabular-nums">{confidenceVal}%</dd>
+                        </div>
+                      </dl>
+                      <div>
+                        <p className="font-semibold text-[#526058]">{t('explainIngredients.simpleExplanation')}</p>
+                        <p className="mt-0.5 leading-relaxed text-[#2F3E37]">
+                          {selectedInsight.simpleExplanation || formatted.explanation}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                {(result.extracted.unknownIngredients?.length ?? 0) > 0 && (
+                  <p className="text-xs leading-relaxed text-[#526058]">{t('ingredientCategories.unknownHint')}</p>
+                )}
+              </div>
+            ) : result.extracted.ingredients.length > 0 ? (
               <div className="flex flex-wrap gap-2">
                 {result.extracted.ingredients.map((ing, i) => (
                   <span
@@ -521,19 +955,71 @@ export default function ResultsScreen({
             {result.extracted.additives.length > 0 ? (
               <div className="space-y-2">
                 {result.extracted.additives.map((a, i) => (
-                  <div
+                  <button
                     key={i}
+                    type="button"
+                    onClick={() => setSelectedAdditiveIdx((prev) => (prev === i ? null : i))}
                     className={cn(
-                      'rounded-xl border px-3.5 py-2.5 text-xs',
+                      'w-full rounded-xl border px-3.5 py-2.5 text-left text-xs transition',
                       a.concern
-                        ? 'border-[#F3DA9E] bg-[#FEF9EC] text-[#663D06]'
-                        : 'border-[#E3E7E1] bg-[#FAF9F6] text-[#1B2420]'
+                        ? 'border-[#F3DA9E] bg-[#FEF9EC] text-[#663D06] hover:bg-[#FDF1D3]'
+                        : 'border-[#E3E7E1] bg-[#FAF9F6] text-[#1B2420] hover:bg-[#EEF5F0]',
+                      selectedAdditiveIdx === i && 'ring-2 ring-[#1E4D3B]/30'
                     )}
                   >
-                    <p className="font-bold">{a.name}</p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-bold">
+                        {a.name}
+                        {a.ins ? ` (INS ${a.ins})` : ''}
+                      </p>
+                      {a.functionClass && (
+                        <span className="rounded-md border border-black/10 bg-white/80 px-2 py-0.5 text-[11px] font-semibold">
+                          {a.functionClass}
+                        </span>
+                      )}
+                    </div>
                     <p className="mt-0.5 opacity-90">{translateAdditiveNote(a, t)}</p>
-                  </div>
+                  </button>
                 ))}
+
+                {selectedAdditive && (
+                  <div className="rounded-xl border border-[#D4DDD6] bg-[#FAF9F6] p-3.5 text-xs space-y-1.5">
+                    <p className="font-bold text-[#1B2420]">
+                      {selectedAdditive.commonName ?? selectedAdditive.name}
+                    </p>
+                    <dl className="grid grid-cols-1 gap-1 sm:grid-cols-2">
+                      <div>
+                        <dt className="font-semibold text-[#526058]">{t('explainIngredients.originalTerm')}</dt>
+                        <dd className="text-[#1B2420]">
+                          {selectedAdditive.code}
+                          {selectedAdditive.ins ? ` / INS ${selectedAdditive.ins}` : ''}
+                        </dd>
+                      </div>
+                      {selectedAdditive.functionClass && (
+                        <div>
+                          <dt className="font-semibold text-[#526058]">{t('explainIngredients.functionLabel')}</dt>
+                          <dd className="text-[#1B2420]">{selectedAdditive.functionClass}</dd>
+                        </div>
+                      )}
+                      {selectedAdditive.source && (
+                        <div>
+                          <dt className="font-semibold text-[#526058]">{t('explainIngredients.sourceLabel')}</dt>
+                          <dd className="text-[#1B2420]">{selectedAdditive.source}</dd>
+                        </div>
+                      )}
+                      <div>
+                        <dt className="font-semibold text-[#526058]">{t('explainIngredients.allergenLink')}</dt>
+                        <dd className="text-[#1B2420]">
+                          {selectedAdditive.relatedAllergen
+                            ? t('explainIngredients.allergenPossible', {
+                                allergen: translateAllergenName(selectedAdditive.relatedAllergen, t),
+                              })
+                            : t('explainIngredients.allergenNone')}
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                )}
               </div>
             ) : result.extracted.additivesReliable === false ? (
               <p className="rounded-xl border border-[#F3DA9E] bg-[#FEF9EC] p-3 text-xs leading-relaxed text-[#8A5308]">
@@ -571,21 +1057,229 @@ export default function ResultsScreen({
       </Card>
 
       <Card className="p-6">
+        <SectionTitle
+          icon={<CheckCircle2 className="h-5 w-5 text-[#1E4D3B]" />}
+          title={t('completenessChecker.title')}
+          subtitle={
+            completenessReport.confidencePct !== null
+              ? t('completenessChecker.subtitleWithClarity', {
+                  read: completenessReport.readCount,
+                  total: completenessReport.totalChecks,
+                  clarity: completenessReport.confidencePct,
+                })
+              : t('completenessChecker.subtitle', {
+                  read: completenessReport.readCount,
+                  total: completenessReport.totalChecks,
+                })
+          }
+          action={
+            (completenessReport.lowClarity || completeness !== 'complete') ? (
+              <button
+                type="button"
+                onClick={onGoToScan}
+                className="min-h-[36px] rounded-xl border border-[#D9A74A] bg-[#FEF9EC] px-3 py-1.5 text-xs font-semibold text-[#8A5308] transition hover:bg-[#FEF4D6] whitespace-nowrap"
+              >
+                {t('results.retakeCta')}
+              </button>
+            ) : undefined
+          }
+        />
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {completenessReport.items.map((item) => (
+            <div
+              key={item.id}
+              className={cn('rounded-xl border p-3.5 text-xs', COMPLETENESS_ITEM_STYLE[item.state])}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold">{t(`completenessChecker.items.${item.id}`)}</span>
+                <span className="rounded-md border border-black/10 bg-white/80 px-2 py-0.5 text-[11px] font-semibold">
+                  {t(`completenessChecker.states.${item.state}`)}
+                </span>
+              </div>
+              <p className="mt-1.5 leading-relaxed opacity-90">
+                {item.detailParams ? t(item.detailKey, item.detailParams) : t(item.detailKey)}
+              </p>
+            </div>
+          ))}
+        </div>
+      </Card>
+
+      <Card className="p-6">
+        <SectionTitle
+          icon={<Barcode className="h-5 w-5 text-[#1E4D3B]" />}
+          title={t('openFoodFacts.title')}
+          subtitle={t('openFoodFacts.subtitle')}
+        />
+        <form onSubmit={handleOffLookup} className="flex flex-col gap-2 sm:flex-row">
+          <input
+            type="text"
+            inputMode="numeric"
+            value={barcodeInput}
+            onChange={(e) => setBarcodeInput(e.target.value)}
+            placeholder={t('openFoodFacts.placeholder')}
+            disabled={!isOnline || connectionMode === 'offline-local' || offLoading}
+            className="min-h-[42px] flex-1 rounded-xl border border-[#D4DDD6] bg-[#FAF9F6] px-3.5 py-2 text-sm text-[#1B2420] outline-none focus:border-[#1E4D3B] focus:bg-white disabled:opacity-50"
+          />
+          <button
+            type="submit"
+            disabled={!isOnline || connectionMode === 'offline-local' || offLoading || barcodeInput.trim().length < 8}
+            className="min-h-[42px] rounded-xl border border-[#1E4D3B] bg-[#EEF5F0] px-4 py-2 text-xs font-semibold text-[#1E4D3B] transition hover:bg-[#DFECE3] disabled:opacity-50 whitespace-nowrap"
+          >
+            {offLoading ? t('openFoodFacts.loading') : t('openFoodFacts.fetchButton')}
+          </button>
+        </form>
+        {offError && <p className="mt-2 text-xs text-[#B45309]">{offError}</p>}
+
+        {result.openFoodFacts && (
+          <div className="mt-4 rounded-xl border border-[#DCE2DA] bg-[#FAF9F6] p-4 text-xs space-y-2.5">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <p className="text-sm font-bold text-[#1B2420]">
+                  {result.openFoodFacts.productName ?? t('openFoodFacts.unnamed')}
+                </p>
+                <p className="text-[#526058]">
+                  {[result.openFoodFacts.brands, result.openFoodFacts.quantity, result.openFoodFacts.barcode]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </div>
+              {result.openFoodFacts.productUrl && (
+                <a
+                  href={result.openFoodFacts.productUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-[#1E4D3B] hover:underline"
+                >
+                  <span>{t('openFoodFacts.viewRecord')}</span>
+                  <ExternalLink className="h-3.5 w-3.5" />
+                </a>
+              )}
+            </div>
+
+            {result.openFoodFacts.ingredientsText && (
+              <p className="leading-relaxed text-[#2F3E37]">
+                <strong className="text-[#1B2420]">{t('openFoodFacts.ingredientsLabel')} </strong>
+                {result.openFoodFacts.ingredientsText}
+              </p>
+            )}
+
+            <div className="flex flex-wrap gap-3 text-[#2F3E37]">
+              {result.openFoodFacts.allergensTags.length > 0 && (
+                <span>
+                  <strong className="text-[#1B2420]">{t('openFoodFacts.allergensLabel')} </strong>
+                  {result.openFoodFacts.allergensTags.join(', ')}
+                </span>
+              )}
+              {result.openFoodFacts.additivesTags.length > 0 && (
+                <span>
+                  <strong className="text-[#1B2420]">{t('openFoodFacts.additivesLabel')} </strong>
+                  {result.openFoodFacts.additivesTags.join(', ')}
+                </span>
+              )}
+            </div>
+
+            {(result.openFoodFacts.nutriments.sugarsPer100g !== null ||
+              result.openFoodFacts.nutriments.sodiumMgPer100g !== null) && (
+              <p className="text-[#2F3E37] tabular-nums">
+                <strong className="text-[#1B2420]">{t('openFoodFacts.nutritionLabel')} </strong>
+                {result.openFoodFacts.nutriments.sugarsPer100g !== null
+                  ? t('results.nutrition.sugarValue', { value: result.openFoodFacts.nutriments.sugarsPer100g })
+                  : t('results.nutrition.sugarMissing')}
+                {' · '}
+                {result.openFoodFacts.nutriments.sodiumMgPer100g !== null
+                  ? t('results.nutrition.sodiumValue', {
+                      value: Math.round(result.openFoodFacts.nutriments.sodiumMgPer100g),
+                    })
+                  : t('results.nutrition.sodiumMissing')}
+              </p>
+            )}
+
+            <p className="border-t border-[#E3E7E1] pt-2 text-[11px] text-[#526058]">
+              {t('openFoodFacts.attributionNotice')}
+            </p>
+          </div>
+        )}
+      </Card>
+
+      <Card className="p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h3 className="font-display text-base font-bold text-[#1B2420]">{t('results.rawTextTitle')}</h3>
             <p className="mt-0.5 text-xs text-[#526058]">{t('results.rawTextSubtitle')}</p>
           </div>
-          <button
-            type="button"
-            onClick={() => setShowRawText((v) => !v)}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#D4DDD6] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B2420] transition hover:bg-[#F3F6F4]"
-          >
-            <span>{showRawText ? t('results.hideRawText') : t('results.showRawText')}</span>
-            {showRawText ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (!editingText) {
+                  setEditedName(result.productName);
+                  setEditedText(result.rawText);
+                }
+                setEditingText((v) => !v);
+              }}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#D4DDD6] bg-white px-3.5 py-2 text-xs font-semibold text-[#1E4D3B] transition hover:bg-[#EEF5F0]"
+            >
+              <Pencil className="h-3.5 w-3.5" />
+              <span>{editingText ? t('editText.cancelEdit') : t('editText.editButton')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowRawText((v) => !v)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#D4DDD6] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B2420] transition hover:bg-[#F3F6F4]"
+            >
+              <span>{showRawText ? t('results.hideRawText') : t('results.showRawText')}</span>
+              {showRawText ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            </button>
+          </div>
         </div>
-        {showRawText && (
+
+        {editingText && (
+          <div className="mt-4 space-y-3 rounded-xl border border-[#C5DACA] bg-[#FAF9F6] p-4">
+            <div>
+              <label htmlFor="edit-product-name" className="mb-1 block text-xs font-bold text-[#1B2420]">
+                {t('editText.productNameLabel')}
+              </label>
+              <input
+                id="edit-product-name"
+                type="text"
+                value={editedName}
+                onChange={(e) => setEditedName(e.target.value)}
+                className="min-h-[40px] w-full rounded-xl border border-[#D4DDD6] bg-white px-3 py-2 text-sm text-[#1B2420] outline-none focus:border-[#1E4D3B]"
+              />
+            </div>
+            <div>
+              <label htmlFor="edit-raw-text" className="mb-1 block text-xs font-bold text-[#1B2420]">
+                {t('editText.rawTextLabel')}
+              </label>
+              <textarea
+                id="edit-raw-text"
+                rows={7}
+                value={editedText}
+                onChange={(e) => setEditedText(e.target.value)}
+                className="w-full rounded-xl border border-[#D4DDD6] bg-white p-3 font-mono text-xs leading-relaxed text-[#1B2420] outline-none focus:border-[#1E4D3B]"
+              />
+            </div>
+            <div className="flex flex-wrap justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setEditingText(false)}
+                className="min-h-[40px] rounded-xl border border-[#D4DDD6] bg-white px-4 py-2 text-xs font-semibold text-[#526058] hover:bg-[#F3F6F4]"
+              >
+                {t('editText.cancelEdit')}
+              </button>
+              <button
+                type="button"
+                disabled={editedText.trim().length < 5}
+                onClick={handleReanalyze}
+                className="min-h-[40px] rounded-xl bg-[#1E4D3B] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#163A2C] disabled:opacity-50"
+              >
+                {t('editText.reanalyzeButton')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {showRawText && !editingText && (
           <pre className="mt-4 max-h-64 overflow-auto whitespace-pre-wrap rounded-xl border border-[#E3E7E1] bg-[#FAF9F6] p-4 text-xs leading-relaxed text-[#2F3E37]">
             {result.rawText}
           </pre>

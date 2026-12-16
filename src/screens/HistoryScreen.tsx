@@ -1,26 +1,41 @@
 import { useState } from 'react';
-import { Camera, Leaf, Search, Trash2 } from 'lucide-react';
+import { Camera, Leaf, RefreshCw, Scale, Search, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import { SyncStatusBadge } from '@/components/ConnectionBanner';
 import { translateTimeAgo } from '@/lib/i18nFormatters';
 import { Card, VerdictBadge, cn } from '@/lib/ui';
-import type { ScanResult, Verdict } from '@/types';
+import type { ConnectionMode, ScanResult, Verdict } from '@/types';
 
 interface Props {
   history: ScanResult[];
+  pendingSyncCount: number;
+  connectionMode: ConnectionMode;
+  syncConsent: boolean;
+  isOnline: boolean;
+  isSyncing: boolean;
+  onSyncNow: () => void;
   onOpen: (id: string) => void;
   onDelete: (id: string) => void;
   onClear: () => void;
   onGoToScan: () => void;
+  onCompare: (firstId?: string) => void;
 }
 
 type VerdictFilter = 'all' | Verdict;
 
 export default function HistoryScreen({
   history,
+  pendingSyncCount,
+  connectionMode,
+  syncConsent,
+  isOnline,
+  isSyncing,
+  onSyncNow,
   onOpen,
   onDelete,
   onClear,
   onGoToScan,
+  onCompare,
 }: Props) {
   const { t } = useTranslation();
   const [query, setQuery] = useState('');
@@ -87,19 +102,50 @@ export default function HistoryScreen({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={handleClearClick}
-          className={cn(
-            'min-h-[40px] rounded-xl border px-4 py-2 text-xs font-semibold transition',
-            confirmClear
-              ? 'border-[#B91C1C] bg-[#FDF3F2] text-[#8F201B]'
-              : 'border-[#D4DDD6] bg-white text-[#526058] hover:border-[#E5ACA8] hover:bg-[#FDF3F2] hover:text-[#8F201B]'
+        <div className="flex flex-wrap items-center gap-2">
+          {history.length >= 2 && (
+            <button
+              type="button"
+              onClick={() => onCompare(history[0]?.id)}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#1E4D3B] bg-[#EEF5F0] px-4 py-2 text-xs font-semibold text-[#1E4D3B] transition hover:bg-[#DFECE3]"
+            >
+              <Scale className="h-3.5 w-3.5" />
+              <span>{t('compare.compareButton')}</span>
+            </button>
           )}
-        >
-          {confirmClear ? t('history.confirmClear') : t('history.clearAll')}
-        </button>
+          {syncConsent && pendingSyncCount > 0 && isOnline && connectionMode !== 'offline-local' && (
+            <button
+              type="button"
+              onClick={onSyncNow}
+              disabled={isSyncing}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#C5DACA] bg-[#EEF5F0] px-4 py-2 text-xs font-semibold text-[#1E4D3B] transition hover:bg-[#DFECE3] disabled:opacity-60"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', isSyncing && 'animate-spin')} />
+              <span>{isSyncing ? t('connectivity.syncing') : t('connectivity.syncNow')}</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleClearClick}
+            className={cn(
+              'min-h-[40px] rounded-xl border px-4 py-2 text-xs font-semibold transition',
+              confirmClear
+                ? 'border-[#B91C1C] bg-[#FDF3F2] text-[#8F201B]'
+                : 'border-[#D4DDD6] bg-white text-[#526058] hover:border-[#E5ACA8] hover:bg-[#FDF3F2] hover:text-[#8F201B]'
+            )}
+          >
+            {confirmClear ? t('history.confirmClear') : t('history.clearAll')}
+          </button>
+        </div>
       </div>
+
+      {syncConsent && pendingSyncCount > 0 && (!isOnline || connectionMode === 'offline-local') && (
+        <Card className="border-[#F3DA9E] bg-[#FEF9EC] p-3.5">
+          <p className="text-xs font-medium text-[#7A4907]">
+            {t('connectivity.pausedWithQueue', { count: pendingSyncCount })}
+          </p>
+        </Card>
+      )}
 
       <Card className="p-4">
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
@@ -148,12 +194,14 @@ export default function HistoryScreen({
                   ? r.fallbackUsed
                     ? t('results.sourceOcrFallback')
                     : t('results.sourceOcr')
-                  : t('results.sourceSample');
+                  : r.source === 'openfoodfacts'
+                    ? t('results.sourceOpenFoodFacts')
+                    : t('results.sourceSample');
 
             return (
               <div
                 key={r.id}
-                className="flex items-center gap-3.5 p-4 transition hover:bg-[#FAF9F6]"
+                className="flex flex-wrap items-center gap-3.5 p-4 transition hover:bg-[#FAF9F6] sm:flex-nowrap"
               >
                 {r.thumbUrl ? (
                   <img
@@ -190,16 +238,22 @@ export default function HistoryScreen({
                   </p>
                 </button>
 
-                <VerdictBadge verdict={r.verdict} size="sm" />
-
-                <button
-                  type="button"
-                  onClick={() => onDelete(r.id)}
-                  aria-label={t('history.deleteLabel')}
-                  className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#7A8C82] transition hover:bg-[#FDF3F2] hover:text-[#B91C1C]"
-                >
-                  <Trash2 className="h-4 w-4" />
-                </button>
+                <div className="flex items-center gap-2 shrink-0">
+                  <SyncStatusBadge
+                    status={r.syncStatus}
+                    connectionMode={connectionMode}
+                    syncConsent={syncConsent}
+                  />
+                  <VerdictBadge verdict={r.verdict} size="sm" />
+                  <button
+                    type="button"
+                    onClick={() => onDelete(r.id)}
+                    aria-label={t('history.deleteLabel')}
+                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#7A8C82] transition hover:bg-[#FDF3F2] hover:text-[#B91C1C]"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                </div>
               </div>
             );
           })}

@@ -1,0 +1,85 @@
+warning: in the working copy of '.bolt/config.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.bolt/memory.md', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.bolt/prompt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.env.example', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of '.gitignore', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'bun.lock', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'eslint.config.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'index.html', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'metadata.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'package.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'postcss.config.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'server.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'server/explain.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'server/vision.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/App.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/components/AuthModal.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/data/ingredients.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/data/samples.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/i18n/index.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/i18n/languages.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/i18n/locales/en.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/i18n/locales/hi.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/i18n/locales/kn.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/i18n/locales/ta.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/index.css', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/analysis.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/auth.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/dates.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/explain.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/i18nFormatters.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/imaging.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/ocr.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/storage.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/ui.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/lib/vision.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/main.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/AboutScreen.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/DashboardScreen.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/HistoryScreen.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/ProfileScreen.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/ResultsScreen.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/screens/ScanScreen.tsx', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/types.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'src/vite-env.d.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tailwind.config.js', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/analysis.test.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/auth_and_storage.test.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/dates.test.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tests/i18n_and_explain.test.ts', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tsconfig.app.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tsconfig.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'tsconfig.node.json', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'vite.config.ts', LF will be replaced by CRLF the next time Git touches it
+ .gitignore                      |   3 [32m+[m
+ bun.lock                        | 543 [32m+++++++++++++++++++++++++++[m
+ eslint.config.js                |   2 [32m+[m[31m-[m
+ index.html                      |  12 [32m+[m[31m-[m
+ package.json                    |   3 [32m+[m[31m-[m
+ server.ts                       |  94 [32m++++[m[31m-[m
+ server/explain.ts               |  95 [32m+++[m[31m--[m
+ server/vision.ts                | 461 [32m++++++++++++++++[m[31m-------[m
+ src/App.tsx                     | 286 [32m++++++++++++++[m[31m-[m
+ src/data/ingredients.ts         | 227 [32m+++++++++++[m[31m-[m
+ src/i18n/locales/en.json        | 263 [32m++++++++++++[m[31m-[m
+ src/i18n/locales/hi.json        | 263 [32m++++++++++++[m[31m-[m
+ src/i18n/locales/kn.json        | 263 [32m++++++++++++[m[31m-[m
+ src/i18n/locales/ta.json        | 263 [32m++++++++++++[m[31m-[m
+ src/lib/analysis.ts             | 439 [32m++++++++++++++++++++[m[31m--[m
+ src/lib/auth.ts                 | 339 [32m++++++++++++++[m[31m---[m
+ src/lib/dates.ts                | 188 [32m+++++++++[m[31m-[m
+ src/lib/i18nFormatters.ts       |  95 [32m++++[m[31m-[m
+ src/lib/imaging.ts              | 377 [32m+++++++++++++++[m[31m----[m
+ src/lib/ocr.ts                  | 141 [32m++++++[m[31m-[m
+ src/lib/storage.ts              | 164 [32m++++++++[m[31m-[m
+ src/lib/vision.ts               |   4 [32m+[m[31m-[m
+ src/main.tsx                    |   5 [32m+[m
+ src/screens/DashboardScreen.tsx |  62 [32m+++[m[31m-[m
+ src/screens/HistoryScreen.tsx   | 104 [32m++++[m[31m--[m
+ src/screens/ProfileScreen.tsx   | 142 [32m++++++[m[31m-[m
+ src/screens/ResultsScreen.tsx   | 794 [32m+++++++++++++++++++++++++++++++++++++[m[31m---[m
+ src/screens/ScanScreen.tsx      | 352 [32m+++++++++++++[m[31m-----[m
+ src/types.ts                    | 109 [32m+++++[m[31m-[m
+ src/vite-env.d.ts               |   1 [32m+[m
+ vite.config.ts                  | 135 [32m++++++[m[31m-[m
+ 31 files changed, 5663 insertions(+), 566 deletions(-)

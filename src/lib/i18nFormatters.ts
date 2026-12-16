@@ -1,8 +1,89 @@
 import type { TFunction } from 'i18next';
-import type { Additive, AllergenId, ExtractedLabel, Finding } from '@/types';
+import type { Additive, AllergenId, ExtractedLabel, Finding, IngredientInsight, ScanResult } from '@/types';
 
 export function translateAllergenName(allergen: AllergenId, t: TFunction): string {
   return t(`profile.allergens.${allergen}.label`, { defaultValue: allergen });
+}
+
+export function translateVerdictExplanation(result: ScanResult, t: TFunction): string {
+  const parts: string[] = [];
+  const findings = result.findings ?? [];
+
+  for (const finding of findings) {
+    const key = finding.i18nKey;
+    const p = finding.i18nParams ?? {};
+
+    if (
+      key === 'finding.allergen_confirmed_both' ||
+      key === 'finding.allergen_confirmed_declared' ||
+      key === 'finding.allergen_confirmed_ingredient'
+    ) {
+      const allergenId = String(p.allergen ?? '') as AllergenId;
+      const allergen = allergenId ? translateAllergenName(allergenId, t) : String(p.allergen ?? '');
+      const evidence = String(p.ingredients || p.declared || allergen);
+      parts.push(t('verdict.reasons.confirmedAllergen', { allergen, evidence }));
+    } else if (key === 'finding.expiry_expired') {
+      parts.push(t('verdict.reasons.expired', { date: String(p.date ?? result.extracted.expiry.text ?? '') }));
+    } else if (key === 'finding.sugar_high') {
+      parts.push(t('verdict.reasons.highSugar', { value: String(p.value ?? '') }));
+    } else if (key === 'finding.sodium_high') {
+      parts.push(t('verdict.reasons.highSodium', { value: String(p.value ?? '') }));
+    } else if (key === 'finding.allergen_precautionary') {
+      const allergenId = String(p.allergen ?? '') as AllergenId;
+      const allergen = allergenId ? translateAllergenName(allergenId, t) : String(p.allergen ?? '');
+      parts.push(t('verdict.reasons.precautionaryAllergen', { allergen }));
+    } else if (key === 'finding.allergen_uncertain') {
+      const allergenId = String(p.allergen ?? '') as AllergenId;
+      const allergen = allergenId ? translateAllergenName(allergenId, t) : String(p.allergen ?? '');
+      parts.push(
+        t('verdict.reasons.uncertainIngredient', {
+          ingredient: String(p.ingredient ?? ''),
+          allergen,
+        })
+      );
+    } else if (key === 'finding.diet_vegan' || key === 'finding.diet_lactose_free' || key === 'finding.diet_gluten_free') {
+      parts.push(t('verdict.reasons.dietConflict', { items: String(p.items ?? '') }));
+    }
+  }
+
+  // Expiry context — never describe unknown expiry as expired.
+  const expiry = result.extracted.expiry;
+  if (expiry.status === 'soon') {
+    parts.push(t('verdict.reasons.expirySoon', { date: String(expiry.text ?? expiry.iso ?? '') }));
+  } else if (expiry.status === 'uncertain') {
+    parts.push(
+      t('verdict.reasons.expiryUncertain', {
+        date: String(expiry.text ?? expiry.iso ?? t('results.expiry.unclearFallback')),
+      })
+    );
+  } else if (expiry.status === 'unknown' && result.verdict !== 'safe') {
+    parts.push(t('verdict.reasons.expiryUnknown'));
+  }
+
+  if (result.extracted.ingredients.length === 0) {
+    parts.push(t('verdict.reasons.ingredientsMissing'));
+  }
+
+  if (result.ocrConfidence !== undefined && result.ocrConfidence < 55) {
+    parts.push(t('verdict.reasons.lowClarity', { confidence: Math.round(result.ocrConfidence) }));
+  }
+
+  if (parts.length === 0) {
+    return result.verdict === 'danger'
+      ? t('verdict.reasons.avoidClosing')
+      : result.verdict === 'caution'
+        ? t('verdict.whyCaution')
+        : t('verdict.whySafe');
+  }
+
+  const closing =
+    result.verdict === 'danger'
+      ? t('verdict.reasons.avoidClosing')
+      : result.verdict === 'caution'
+        ? t('verdict.reasons.cautionClosing')
+        : t('verdict.reasons.safeClosing');
+
+  return [...parts, closing].join(' ');
 }
 
 export function translateFinding(finding: Finding, t: TFunction): { title: string; detail: string } {
@@ -177,3 +258,15 @@ export function translateTimeAgo(iso: string, t: TFunction): string {
   const days = Math.round(hrs / 24);
   return t('time.daysAgo', { count: days });
 }
+
+export function translateIngredientInsight(
+  insight: IngredientInsight,
+  t: TFunction
+): { categoryLabel: string; statusLabel: string; explanation: string } {
+  return {
+    categoryLabel: t(`ingredientCategories.labels.${insight.category}`, { defaultValue: insight.category }),
+    statusLabel: t(`ingredientCategories.${insight.status}`, { defaultValue: insight.status }),
+    explanation: t(insight.explanationKey, { defaultValue: t('ingredientRef.unknown') }),
+  };
+}
+

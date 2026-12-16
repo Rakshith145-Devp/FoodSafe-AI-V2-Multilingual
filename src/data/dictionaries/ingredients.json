@@ -1,0 +1,272 @@
+[
+  {
+    "id": "refined-wheat-flour",
+    "commonName": "Refined Wheat Flour (Maida)",
+    "aliases": ["refined wheat flour", "maida", "wheat flour", "enriched flour", "all purpose flour"],
+    "category": "grain",
+    "explanation": "Finely milled wheat endosperm commonly used in biscuits, bread, noodles, and bakery snacks; contains gluten.",
+    "allergen": "gluten",
+    "allergenCertainty": "confirmed"
+  },
+  {
+    "id": "whole-wheat",
+    "commonName": "Whole Wheat Flour (Atta)",
+    "aliases": ["whole wheat", "whole wheat flour", "atta", "wheat", "durum", "bulgur", "triticale", "kamut", "farro"],
+    "category": "grain",
+    "explanation": "Whole-grain wheat flour retaining bran and germ; naturally contains gluten.",
+    "allergen": "gluten",
+    "allergenCertainty": "confirmed"
+  },
+  {
+    "id": "semolina",
+    "commonName": "Semolina (Suji / Rava)",
+    "aliases": ["semolina", "suji", "sooji", "rava", "dalia", "couscous"],
+    "category": "grain",
+    "explanation": "Coarse wheat middlings used in pasta, upma mixes, and biscuits; contains gluten.",
+    "allergen": "gluten",
+    "allergenCertainty": "confirmed"
+  },
+  {
+    "id": "barley-malt",
+    "commonName": "Barley / Malt Extract",
+    "aliases": ["barley", "barley malt", "malt extract", "malt", "rye", "spelt", "vital wheat gluten", "gluten"],
+    "category": "grain",
+    "explanation": "Cereal grain or malted extract derived from gluten-containing grains (barley, rye, or wheat).",
+    "allergen": "gluten",
+    "allergenCertainty": "confirmed"
+  },
+  {
+    "id": "oats",
+    "commonName": "Oats",
+    "aliases": ["oats", "oat", "oat flour", "rolled oats"],
+    "category": "grain",
+    "explanation": "Oat grain ingredient; frequently cross-contaminated with wheat or barley unless explicitly certified gluten-free.",
+    "allergen": "gluten",
+    "allergenCertainty": "confirmed"
+  },
+  {
+    "id": "rice-flour",
+    "commonName": "Rice / Rice Flour",
+    "aliases": ["rice", "rice flour", "rice crispies", "puffed rice", "brown rice"],
+    "category": "grain",
+    "explanation": "Naturally gluten-free cereal grain used as a base or crisp texture agent.",
+    "allergen": null,
+    "allergenCertainty": "none"
+  },
+  {
+    "id": "corn-starch",
+    "commonName": "Corn / Maize Starch",
+    "aliases": ["corn starch", "cornstarch", "maize starch", "corn", "maize", "corn flour", "cornmeal"],
+    "category": "grain",
+    "explanation": "Naturally gluten-free starch or flour derived from maize used for thickening and crispness.",
+    "allergen": null,
+    "allergenCertainty": "none"
+  },
+  {
+    "id": "millet-ragi",
+    "commonName": "Millet / Ragi / Gram Flour",
+    "aliases": ["ragi", "millet", "jowar", "bajra", "besan", "gram flour", "chickpea flour", "quinoa"],
+    "category": "grain",
+    "explanation": "Naturally gluten-free flour or grain commonly used in Indian snacks and baked foods.",
+    "allergen": null,
+    "allergenCertainty": "none"
+  },
+  {
+    "id": "milk-solids",
+    "commonName": "Milk Solids / Milk Powder",
+    "aliases": ["milk solids", "milk powder", "skimmed milk powder", "whole milk powder", "skim milk", "milk", "buttermilk", "khoya", "mawa"],
+    "category": "dairy",
+    "explanation": "Concentrated dairy solids containing both milk proteins (casein, whey) and lactose.",
+    "allergen": "milk",
+    "allergenCertainty": "confirmed"
+  },
+  {
+    "id": "milk-protein",
+    "commonName": "Casein / Whey (Milk Proteins)",
+    "aliases": ["casein", "caseinate", "sodium caseinate", "calcium caseinate", "whey", "whey powder", "whey protein", "whey protein concentrate", "milk protein"],
+    "category": "dairy",
+    "explanation": "Dairy proteins separated from milk; trigger milk allergies and are not vegan.",
+    "allergen": "milk",
+    "allergenCertainty": "confirmed"
+  },
+  {
+    "id": "dairy-fat",
+    "commonName": "Butter / Ghee / Cream",
+    "aliases": ["butter", "butterfat", "butter oil", "anhydrous milk fat", "milk fat", "ghee", "cream", "cream powder", "malai", "cheese", "paneer", "curd", "yogurt", "yoghurt"],
+    "category": "dairy",
+    "explanation": "Milk-derived dairy fat or cultured dairy product; unsuitable for milk allergy and vegan diets.",
+    "allergen": "milk",
+    "allergenCertainty": "confirmed"
+  },
+  {
+    "id": "lactose",
+    "commonName": "Lactose (Milk Sugar)",
+    "aliases": ["lactose"],
+    "category": "dairy",
+    "explanation": "Naturally occurring milk sugar; unsafe for lactose intolerance and derived from dairy.",
+    "allergen": "milk",
+    "allergenCertainty": "confirmed"
+  },
+  {
+    "id": "soy-protein",
+    "commonName": "Soybean / Soy Protein",
+    "aliases": ["soy", "soya", "soybean", "soybeans", "soyabean", "soya bean", "soy flour", "soya flour", "soy protein", "soy protein isolate", "soya protein", "hydrolysed soy protein", "hydrolyzed soy protein", "tofu", "edamame", "miso", "tempeh", "tamari", "soy sauce"],
+    "category": "legume",
+    "explanation": "Soybean-derived protein or bean product; confirmed soy allergen.",
+    "allergen": "soy",
+    "allergenCertainty": "confirmed"
+  },
+  {
+    "id": "soy-lecithin",
+    "commonName": "Soy Lecithin",
+    "aliases": ["soy lecithin", "soya lecithin"],
+    "category": "emulsifier",
+    "explanation": "Emulsifier explicitly extracted from soybeans; used in chocolate and biscuits.",
+    "allergen": "soy",
+    "allergenCertainty": "confirmed"
+  },
+  {
+    "id": "soybean-oil",
+    "commonName": "Soybean Oil",
+    "aliases": ["soybean oil", "soya oil"],
+    "category": "oil_fat",
+    "explanation": "Edible cooking oil extracted from soybeans; declared soy source.",
+    "allergen": "soy",
+    "allergenCertainty": "confirmed"
+  },
+  {
+    "id": "peanut",
+    "commonName": "Peanut / Groundnut",
+    "aliases": ["peanut", "peanuts", "peanut butter", "peanut flour", "peanut oil", "groundnut", "groundnut oil", "arachis", "arachis oil", "monkey nut"],
+    "category": "legume",
+    "explanation": "Groundnut / legume seed or oil; confirmed peanut allergen.",
+    "allergen": "peanuts",
+    "allergenCertainty": "confirmed"
+  },
+  {
+    "id": "unspecified-lecithin",
+    "commonName": "Unspecified Lecithin",
+    "aliases": ["lecithin", "emulsifier e322", "e322"],
+    "category": "emulsifier",
+    "explanation": "Emulsifier commonly produced from soy, though sunflower or rapeseed sources also exist when unspecified.",
+    "allergen": "soy",
+    "allergenCertainty": "ambiguous"
+  },
+  {
+    "id": "unspecified-veg-oil",
+    "commonName": "Unspecified Vegetable Oil / Fat",
+    "aliases": ["vegetable oil", "vegetable fat", "edible vegetable oil", "shortening", "refined vegetable oil"],
+    "category": "oil_fat",
+    "explanation": "Plant-based fat blend where the exact oilseed is omitted; may include soybean oil.",
+    "allergen": "soy",
+    "allergenCertainty": "ambiguous"
+  },
+  {
+    "id": "palm-oil",
+    "commonName": "Palm Oil / Palmolein",
+    "aliases": ["palm oil", "palmolein", "refined palmolein", "palm olein", "palm kernel oil", "edible vegetable oil - palm", "edible vegetable oil - palmolein"],
+    "category": "oil_fat",
+    "explanation": "Saturated plant oil widely used in fried snacks and biscuits for crisp texture.",
+    "allergen": null,
+    "allergenCertainty": "none"
+  },
+  {
+    "id": "sunflower-oil",
+    "commonName": "Sunflower / Canola / Olive Oil",
+    "aliases": ["sunflower oil", "canola oil", "rapeseed oil", "olive oil", "rice bran oil", "coconut oil", "mustard oil", "sesame oil"],
+    "category": "oil_fat",
+    "explanation": "Specified plant cooking oil (non-soy).",
+    "allergen": null,
+    "allergenCertainty": "none"
+  },
+  {
+    "id": "cocoa-butter",
+    "commonName": "Cocoa Butter / Cocoa Mass",
+    "aliases": ["cocoa butter", "cocoa mass", "cocoa solids", "cocoa powder", "chocolate", "dark chocolate"],
+    "category": "fruit_veg",
+    "explanation": "Plant-derived fat or solids from cocoa beans (cocoa butter itself does not contain dairy).",
+    "allergen": null,
+    "allergenCertainty": "none"
+  },
+  {
+    "id": "sugar",
+    "commonName": "Sugar / Sucrose",
+    "aliases": ["sugar", "sucrose", "cane sugar", "icing sugar", "jaggery", "invert sugar", "invert sugar syrup"],
+    "category": "sweetener",
+    "explanation": "Refined or unrefined sugar contributing directly to total sugars and calories.",
+    "allergen": null,
+    "allergenCertainty": "none"
+  },
+  {
+    "id": "glucose-syrup",
+    "commonName": "Glucose / Liquid Glucose Syrup",
+    "aliases": ["glucose", "glucose syrup", "liquid glucose", "fructose", "dextrose", "maltose", "corn syrup", "glucose-fructose syrup", "maltodextrin"],
+    "category": "sweetener",
+    "explanation": "Starch-derived sugar or carbohydrate syrup used for sweetness, texture, or browning.",
+    "allergen": null,
+    "allergenCertainty": "none"
+  },
+  {
+    "id": "honey",
+    "commonName": "Honey",
+    "aliases": ["honey"],
+    "category": "sweetener",
+    "explanation": "Bee-produced natural sweetener; unsuitable for strict vegan diets and adds free sugar.",
+    "allergen": null,
+    "allergenCertainty": "none"
+  },
+  {
+    "id": "salt",
+    "commonName": "Salt / Iodised Salt",
+    "aliases": ["salt", "iodised salt", "iodized salt", "common salt", "sea salt", "rock salt", "sodium chloride"],
+    "category": "seasoning",
+    "explanation": "Sodium chloride seasoning; primary contributor to dietary sodium.",
+    "allergen": null,
+    "allergenCertainty": "none"
+  },
+  {
+    "id": "spices",
+    "commonName": "Spices & Condiments",
+    "aliases": ["spices", "spice", "spices and condiments", "chili", "chilli", "turmeric", "cumin", "pepper", "garlic powder", "onion powder", "cardamom", "cinnamon"],
+    "category": "seasoning",
+    "explanation": "Culinary spice and herb seasoning; mixed spice blends can occasionally share lines with wheat.",
+    "allergen": "gluten",
+    "allergenCertainty": "ambiguous"
+  },
+  {
+    "id": "tomato-potato",
+    "commonName": "Tomato / Potato / Vegetables",
+    "aliases": ["tomato", "tomato paste", "tomato powder", "potato", "potatoes", "onion", "garlic", "apple", "banana", "mango", "carrot"],
+    "category": "fruit_veg",
+    "explanation": "Whole or dehydrated fruit/vegetable ingredient.",
+    "allergen": null,
+    "allergenCertainty": "none"
+  },
+  {
+    "id": "yeast-extract",
+    "commonName": "Yeast Extract",
+    "aliases": ["yeast extract", "autolysed yeast", "yeast"],
+    "category": "protein",
+    "explanation": "Natural savoury extract from yeast cells rich in glutamates; note some yeast extracts come from spent brewer's barley.",
+    "allergen": null,
+    "allergenCertainty": "none"
+  },
+  {
+    "id": "egg",
+    "commonName": "Egg / Albumin",
+    "aliases": ["egg", "eggs", "egg white", "egg yolk", "albumin", "albumen"],
+    "category": "protein",
+    "explanation": "Animal-derived egg protein; unsuitable for vegan diets.",
+    "allergen": null,
+    "allergenCertainty": "none"
+  },
+  {
+    "id": "water",
+    "commonName": "Water",
+    "aliases": ["water", "aqua", "purified water"],
+    "category": "other",
+    "explanation": "Purified water used as a base or moisture carrier.",
+    "allergen": null,
+    "allergenCertainty": "none"
+  }
+]

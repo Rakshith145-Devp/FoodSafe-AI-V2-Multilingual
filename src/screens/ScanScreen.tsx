@@ -1,25 +1,22 @@
 import { useEffect, useRef, useState } from 'react';
-import {
-  AlertTriangle,
-  ArrowLeft,
-  Camera,
-  CheckCircle2,
-  FileText,
-  ImageUp,
-  Plus,
-  RefreshCw,
-  ShieldCheck,
-  X,
-} from 'lucide-react';
+import { WifiOff, AlertTriangle, ArrowLeft, Barcode, Camera, CheckCircle2, FileText, ImageUp, Plus, RefreshCw, ShieldCheck, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import scanGuideImg from '@/assets/images/scan_guide_label_1797313084828.jpg';
-import { checkQuality, prepareScanImage, preprocessForOcr, toThumb } from '@/lib/imaging';
-import { runOcr } from '@/lib/ocr';
+import {
+  checkQuality,
+  getVisionUploadBudget,
+  normalizePickedImageFile,
+  prepareScanImage,
+  preprocessForOcr,
+  toThumb,
+} from '@/lib/imaging';
+import { runOcr, countReadableChars } from '@/lib/ocr';
+import { buildSupplementaryScanFromOff, fetchOpenFoodFactsProduct } from '@/lib/openfoodfacts';
 import { extractWithGeminiVision, VisionApiError } from '@/lib/vision';
-import { createScanResult, createVisionScanResult } from '@/lib/analysis';
+import { createScanResult, createVisionScanResult, type OcrPhotoSegment } from '@/lib/analysis';
 import { SAMPLES, type SampleLabel } from '@/data/samples';
 import { Card, SectionTitle, cn } from '@/lib/ui';
-import type { Profile, ScanResult } from '@/types';
+import type { ConnectionMode, Profile, ScanResult } from '@/types';
 
 type Phase = 'idle' | 'ready' | 'processing' | 'lowquality' | 'done';
 type EngineMode = 'auto' | 'tesseract';
@@ -28,6 +25,11 @@ const MAX_PHOTOS = 5;
 
 interface Props {
   profile: Profile;
+  connectionMode: ConnectionMode;
+  localOnlyMode: boolean;
+  isOnline: boolean;
+  onAiUnavailable: (reason?: string) => void;
+  onAiAvailable: () => void;
   onComplete: (result: ScanResult) => void;
   onViewResult: (id: string) => void;
   onBackToDashboard: () => void;
@@ -36,6 +38,11 @@ interface Props {
 
 export default function ScanScreen({
   profile,
+  connectionMode,
+  localOnlyMode,
+  isOnline,
+  onAiUnavailable,
+  onAiAvailable,
   onComplete,
   onViewResult,
   onBackToDashboard,
@@ -51,6 +58,9 @@ export default function ScanScreen({
   const [engineMode, setEngineMode] = useState<EngineMode>('auto');
   const [readingFiles, setReadingFiles] = useState(false);
   const [guideImgFailed, setGuideImgFailed] = useState(false);
+  const [barcode, setBarcode] = useState('');
+  const [offLoading, setOffLoading] = useState(false);
+  const [offError, setOffError] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
   const scanAbortRef = useRef<AbortController | null>(null);
@@ -114,7 +124,10 @@ export default function ScanScreen({
     setProgress(0.25);
 
     const textParts: string[] = [];
+    const photoSegments: OcrPhotoSegment[] = [];
     const confidences: number[] = [];
+    const weights: number[] = [];
+    const skippedQualityNotes: string[] = [];
     let rejectedQuality = 0;
     let lastQualityMsg = '';
     let ocrErrorMsg = '';
@@ -128,6 +141,7 @@ export default function ScanScreen({
       if (quality.blurry || quality.flat) {
         rejectedQuality++;
         lastQualityMsg = quality.blurry ? t('scan.errors.blurry') : t('scan.errors.flat');
+        skippedQualityNotes.push(t('scan.errors.skippedPhotoQuality', { num: i + 1 }));
         continue;
       }
 
@@ -136,7 +150,7 @@ export default function ScanScreen({
           ? t('scan.stages.ocrEnhanceMany', { current: i + 1, total: srcs.length })
           : t('scan.stages.ocrEnhance')
       );
-      const processed = await preprocessForOcr(src);
+      const enhancedImg = await preprocessForOcr(src, 'enhanced');
       if (isCancelled()) return;
 
       setMessage(
@@ -147,17 +161,66 @@ export default function ScanScreen({
       const baseProg = 0.3 + (i / srcs.length) * 0.65;
       const span = 0.65 / srcs.length;
       try {
-        const { text, confidence } = await runOcr(
-          processed,
+        const pickBetter = (
+          a: { text: string; confidence: number },
+          b: { text: string; confidence: number }
+        ) => {
+          const aChars = countReadableChars(a.text);
+          const bChars = countReadableChars(b.text);
+          const aScore = a.confidence * Math.log1p(Math.min(600, aChars));
+          const bScore = b.confidence * Math.log1p(Math.min(600, bChars));
+          if (bChars >= 25 && aChars < 20) return b;
+          if (bChars >= Math.max(15, aChars * 0.72) && bScore > aScore) return b;
+          return a;
+        };
+
+        let best = await runOcr(
+          enhancedImg,
           (p) => {
-            if (!isCancelled()) setProgress(baseProg + p * span);
+            if (!isCancelled()) setProgress(baseProg + p * span * 0.45);
           },
-          signal
+          signal,
+          'auto'
         );
         if (isCancelled()) return;
-        if (text.trim().length > 0) {
-          textParts.push(srcs.length > 1 ? `--- Photo ${i + 1} ---\n${text.trim()}` : text.trim());
-          confidences.push(confidence);
+
+        let bestChars = countReadableChars(best.text);
+        if (best.confidence < 70 || bestChars < 60) {
+          const adaptiveImg = await preprocessForOcr(src, 'adaptive');
+          if (isCancelled()) return;
+          const adaptivePass = await runOcr(
+            adaptiveImg,
+            (p) => {
+              if (!isCancelled()) setProgress(baseProg + span * 0.45 + p * span * 0.35);
+            },
+            signal,
+            'auto'
+          );
+          if (isCancelled()) return;
+          best = pickBetter(best, adaptivePass);
+          bestChars = countReadableChars(best.text);
+
+          if (best.confidence < 60 || bestChars < 45) {
+            const sparsePass = await runOcr(
+              adaptiveImg,
+              (p) => {
+                if (!isCancelled()) setProgress(baseProg + span * 0.8 + p * span * 0.2);
+              },
+              signal,
+              'sparse'
+            );
+            if (isCancelled()) return;
+            best = pickBetter(best, sparsePass);
+          }
+        }
+
+        const trimmed = best.text.trim();
+        if (trimmed.length > 0) {
+          const readable = Math.max(1, countReadableChars(trimmed));
+          textParts.push(srcs.length > 1 ? `--- Photo ${i + 1} ---\n${trimmed}` : trimmed);
+          photoSegments.push({ rawText: trimmed, confidence: best.confidence, photoIndex: i + 1 });
+          confidences.push(best.confidence);
+          weights.push(readable);
         }
       } catch (err) {
         if (isCancelled()) return;
@@ -182,13 +245,20 @@ export default function ScanScreen({
       return;
     }
 
+    const totalWeight = weights.reduce((sum, w) => sum + w, 0);
     const avgConfidence =
-      confidences.length > 0 ? confidences.reduce((sum, c) => sum + c, 0) / confidences.length : 0;
+      confidences.length > 0
+        ? totalWeight > 0
+          ? confidences.reduce((sum, c, idx) => sum + c * weights[idx], 0) / totalWeight
+          : confidences.reduce((sum, c) => sum + c, 0) / confidences.length
+        : 0;
 
     const result = createScanResult({
       rawText: combinedText,
       source: 'ocr',
       confidence: avgConfidence,
+      photoSegments,
+      extractionNotes: skippedQualityNotes,
       thumbUrls,
       photoCount: srcs.length,
       fallbackUsed: Boolean(fallbackReason),
@@ -200,7 +270,11 @@ export default function ScanScreen({
     setLastResult(result);
     setPhase('done');
     setProgress(1);
-    setMessage(fallbackReason ? t('scan.done.ocrFallback') : t('scan.done.ocrOk'));
+    if (avgConfidence < 55) {
+      setMessage(fallbackReason ? t('scan.done.ocrFallbackLowClarity') : t('scan.done.ocrLowClarity'));
+    } else {
+      setMessage(fallbackReason ? t('scan.done.ocrFallback') : t('scan.done.ocrOk'));
+    }
   };
 
   const processImages = async (srcs: string[]) => {
@@ -220,11 +294,14 @@ export default function ScanScreen({
 
     try {
       const thumbSize = srcs.length > 1 ? 240 : 360;
-      const visionMaxDim = srcs.length > 2 ? 1024 : 1280;
+      const { maxDim: visionMaxDim, maxBase64Chars } = getVisionUploadBudget(srcs.length);
       const thumbUrls: string[] = [];
       const prepared: Array<{ mimeType: string; data: string }> = [];
 
-      if (engineMode === 'tesseract') {
+      const useLocalOnly =
+        localOnlyMode || engineMode === 'tesseract' || !isOnline || connectionMode === 'offline-local';
+
+      if (useLocalOnly) {
         for (let i = 0; i < srcs.length; i++) {
           if (isCancelled()) return;
           setMessage(
@@ -247,7 +324,12 @@ export default function ScanScreen({
             ? t('scan.stages.preparingMany', { current: i + 1, total: srcs.length })
             : t('scan.stages.preparingOne')
         );
-        const { thumbUrl, visionImage } = await prepareScanImage(srcs[i], thumbSize, visionMaxDim);
+        const { thumbUrl, visionImage } = await prepareScanImage(
+          srcs[i],
+          thumbSize,
+          visionMaxDim,
+          maxBase64Chars
+        );
         thumbUrls.push(thumbUrl);
         prepared.push(visionImage);
         setProgress(0.06 + ((i + 1) / srcs.length) * 0.24);
@@ -273,6 +355,7 @@ export default function ScanScreen({
         progressTimer = undefined;
         if (isCancelled()) return;
 
+        onAiAvailable();
         setProgress(0.94);
 
         const result = createVisionScanResult({
@@ -297,6 +380,9 @@ export default function ScanScreen({
         }
         if (isCancelled() || (err instanceof VisionApiError && err.code === 'CANCELLED')) {
           return;
+        }
+        if (err instanceof VisionApiError && (err.status === 429 || err.status === 503 || err.code === 'GEMINI_NOT_CONFIGURED' || err.code === 'NETWORK_ERROR')) {
+          onAiUnavailable(err.code);
         }
         const reason = err instanceof Error ? err.message : 'Gemini Vision unavailable';
         await runTesseractBatch(srcs, thumbUrls, runId, controller.signal, reason);
@@ -342,21 +428,43 @@ export default function ScanScreen({
     setMessage(t('scan.done.sampleOk'));
   };
 
-  const readFileAsDataUrl = (file: File): Promise<string> =>
-    new Promise((resolve, reject) => {
-      if (file.size === 0) {
-        reject(new Error(t('scan.errors.emptyFile')));
-        return;
-      }
-      if (/heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)) {
-        reject(new Error(t('scan.errors.heicUnsupported')));
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result));
-      reader.onerror = () => reject(new Error(t('scan.errors.readError')));
-      reader.readAsDataURL(file);
-    });
+  const handleBarcodeLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const cleaned = barcode.replace(/[\s-]/g, '').trim();
+    if (!cleaned || offLoading || busy) return;
+    if (!isOnline || localOnlyMode || connectionMode === 'offline-local') {
+      setOffError(t('openFoodFacts.offlineNote'));
+      return;
+    }
+    setOffLoading(true);
+    setOffError(null);
+    try {
+      const product = await fetchOpenFoodFactsProduct(cleaned);
+      const result = buildSupplementaryScanFromOff(product, profile);
+      onComplete(result);
+      setLastId(result.id);
+      setLastResult(result);
+      onViewResult(result.id);
+    } catch (err) {
+      setOffError(err instanceof Error ? err.message : t('openFoodFacts.lookupFailed'));
+    } finally {
+      setOffLoading(false);
+    }
+  };
+
+  const readPickedFile = async (file: File): Promise<string> => {
+    if (file.size === 0) {
+      throw new Error(t('scan.errors.emptyFile'));
+    }
+    if (/heic|heif/i.test(file.type) || /\.(heic|heif)$/i.test(file.name)) {
+      throw new Error(t('scan.errors.heicUnsupported'));
+    }
+    try {
+      return await normalizePickedImageFile(file);
+    } catch {
+      throw new Error(t('scan.errors.readError'));
+    }
+  };
 
   const onPick = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const picked = Array.from(e.target.files ?? []);
@@ -366,7 +474,10 @@ export default function ScanScreen({
     try {
       const remaining = Math.max(0, MAX_PHOTOS - images.length);
       const slice = picked.slice(0, remaining);
-      const loaded = await Promise.all(slice.map(readFileAsDataUrl));
+      const loaded: string[] = [];
+      for (const file of slice) {
+        loaded.push(await readPickedFile(file));
+      }
       const next = [...images, ...loaded].slice(0, MAX_PHOTOS);
       setImages(next);
       setPhase('ready');
@@ -402,11 +513,13 @@ export default function ScanScreen({
         <div className="inline-flex rounded-xl border border-[#D4DDD6] bg-[#EFF3F0] p-1 text-xs font-semibold">
           <button
             type="button"
-            disabled={busy}
+            disabled={busy || localOnlyMode || !isOnline || connectionMode === 'offline-local'}
             onClick={() => setEngineMode('auto')}
             className={cn(
-              'min-h-[34px] rounded-lg px-3 py-1 transition whitespace-nowrap',
-              engineMode === 'auto' ? 'bg-white text-[#1E4D3B] shadow-sm' : 'text-[#526058] hover:text-[#1B2420]'
+              'min-h-[34px] rounded-lg px-3 py-1 transition whitespace-nowrap disabled:opacity-45',
+              engineMode === 'auto' && !localOnlyMode && isOnline && connectionMode !== 'offline-local'
+                ? 'bg-white text-[#1E4D3B] shadow-sm'
+                : 'text-[#526058] hover:text-[#1B2420]'
             )}
           >
             {t('scan.engineGemini')}
@@ -417,13 +530,26 @@ export default function ScanScreen({
             onClick={() => setEngineMode('tesseract')}
             className={cn(
               'min-h-[34px] rounded-lg px-3 py-1 transition whitespace-nowrap',
-              engineMode === 'tesseract' ? 'bg-white text-[#1E4D3B] shadow-sm' : 'text-[#526058] hover:text-[#1B2420]'
+              engineMode === 'tesseract' || localOnlyMode || !isOnline || connectionMode === 'offline-local'
+                ? 'bg-white text-[#1E4D3B] shadow-sm'
+                : 'text-[#526058] hover:text-[#1B2420]'
             )}
           >
             {t('scan.engineOcr')}
           </button>
         </div>
       </div>
+
+      {(localOnlyMode || !isOnline || connectionMode === 'offline-local') && (
+        <Card className="border-[#F3DA9E] bg-[#FEF9EC] p-4">
+          <div className="flex items-start gap-3">
+            <WifiOff className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
+            <p className="text-sm leading-relaxed text-[#7A4907]">
+              {localOnlyMode ? t('connectivity.localOnlyScanNotice') : t('connectivity.offlineScanNotice')}
+            </p>
+          </div>
+        </Card>
+      )}
 
       {!hasProfile && (
         <Card className="border-[#F3DA9E] bg-[#FEF9EC] p-4">
@@ -705,48 +831,68 @@ export default function ScanScreen({
         </Card>
       </div>
 
-      {phase === 'done' && (
-        <Card
-          className={cn(
-            'p-4',
-            lastResult?.fallbackUsed ? 'border-[#F3DA9E] bg-[#FEF9EC]' : 'border-[#C5DACA] bg-[#EEF5F0]'
-          )}
-        >
-          <div className="flex flex-wrap items-center gap-3">
-            {lastResult?.fallbackUsed ? (
-              <AlertTriangle className="h-5 w-5 shrink-0 text-[#B45309]" />
-            ) : (
-              <CheckCircle2 className="h-5 w-5 shrink-0 text-[#1E4D3B]" />
+      {phase === 'done' && (() => {
+        const isLowClarity =
+          lastResult?.ocrConfidence !== undefined && lastResult.ocrConfidence < 55;
+        const warnBanner = Boolean(lastResult?.fallbackUsed || isLowClarity);
+        return (
+          <Card
+            className={cn(
+              'p-4',
+              warnBanner ? 'border-[#F3DA9E] bg-[#FEF9EC]' : 'border-[#C5DACA] bg-[#EEF5F0]'
             )}
-            <div className="min-w-0 flex-1">
-              <p
-                className={cn(
-                  'text-sm font-semibold',
-                  lastResult?.fallbackUsed ? 'text-[#8A5308]' : 'text-[#1E4D3B]'
-                )}
-              >
-                {lastResult?.fallbackUsed
-                  ? t('scan.done.fallbackBanner')
-                  : t('scan.done.savedBanner', { detail: message })}
-              </p>
-              {lastResult?.fallbackUsed && lastResult.fallbackReason && (
-                <p className="mt-0.5 text-xs text-[#7A4907]">
-                  {t('scan.done.fallbackReason', { reason: lastResult.fallbackReason })}
-                </p>
+          >
+            <div className="flex flex-wrap items-center gap-3">
+              {warnBanner ? (
+                <AlertTriangle className="h-5 w-5 shrink-0 text-[#B45309]" />
+              ) : (
+                <CheckCircle2 className="h-5 w-5 shrink-0 text-[#1E4D3B]" />
               )}
+              <div className="min-w-0 flex-1">
+                <p
+                  className={cn(
+                    'text-sm font-semibold',
+                    warnBanner ? 'text-[#8A5308]' : 'text-[#1E4D3B]'
+                  )}
+                >
+                  {lastResult?.fallbackUsed
+                    ? isLowClarity
+                      ? t('scan.done.ocrFallbackLowClarity')
+                      : t('scan.done.fallbackBanner')
+                    : isLowClarity
+                      ? t('scan.done.ocrLowClarity')
+                      : t('scan.done.savedBanner', { detail: message })}
+                </p>
+                {lastResult?.fallbackUsed && lastResult.fallbackReason && (
+                  <p className="mt-0.5 text-xs text-[#7A4907]">
+                    {t('scan.done.fallbackReason', { reason: lastResult.fallbackReason })}
+                  </p>
+                )}
+              </div>
+              <div className="ml-auto flex flex-wrap items-center gap-2">
+                {isLowClarity && (
+                  <button
+                    type="button"
+                    onClick={() => camRef.current?.click()}
+                    className="min-h-[42px] shrink-0 rounded-xl border border-[#D9A74A] bg-white px-3.5 py-2 text-xs font-semibold text-[#8A5308] transition hover:bg-[#FEF4D6]"
+                  >
+                    {t('scan.done.retakePhoto')}
+                  </button>
+                )}
+                {lastId && (
+                  <button
+                    type="button"
+                    onClick={() => onViewResult(lastId)}
+                    className="min-h-[42px] shrink-0 rounded-xl bg-[#1E4D3B] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#163A2C]"
+                  >
+                    {t('scan.viewResults')}
+                  </button>
+                )}
+              </div>
             </div>
-            {lastId && (
-              <button
-                type="button"
-                onClick={() => onViewResult(lastId)}
-                className="ml-auto min-h-[42px] shrink-0 rounded-xl bg-[#1E4D3B] px-4 py-2 text-xs font-semibold text-white transition hover:bg-[#163A2C]"
-              >
-                {t('scan.viewResults')}
-              </button>
-            )}
-          </div>
-        </Card>
-      )}
+          </Card>
+        );
+      })()}
 
       <Card className="p-6">
         <SectionTitle
@@ -777,6 +923,36 @@ export default function ScanScreen({
             </button>
           ))}
         </div>
+      </Card>
+
+      <Card className="p-6">
+        <SectionTitle
+          icon={<Barcode className="h-5 w-5 text-[#1E4D3B]" />}
+          title={t('openFoodFacts.scanCardTitle')}
+          subtitle={t('openFoodFacts.scanCardSubtitle')}
+        />
+        <form onSubmit={handleBarcodeLookup} className="flex flex-col gap-2.5 sm:flex-row">
+          <input
+            type="text"
+            inputMode="numeric"
+            value={barcode}
+            onChange={(e) => setBarcode(e.target.value)}
+            placeholder={t('openFoodFacts.placeholder')}
+            disabled={!isOnline || localOnlyMode || connectionMode === 'offline-local' || offLoading || busy}
+            className="min-h-[44px] flex-1 rounded-xl border border-[#D4DDD6] bg-[#FAF9F6] px-4 py-2 text-sm text-[#1B2420] outline-none transition focus:border-[#1E4D3B] focus:bg-white disabled:opacity-50"
+          />
+          <button
+            type="submit"
+            disabled={!isOnline || localOnlyMode || connectionMode === 'offline-local' || offLoading || busy || barcode.trim().length < 8}
+            className="min-h-[44px] rounded-xl border border-[#1E4D3B] bg-[#EEF5F0] px-5 py-2.5 text-sm font-semibold text-[#1E4D3B] transition hover:bg-[#DFECE3] disabled:opacity-50 whitespace-nowrap"
+          >
+            {offLoading ? t('openFoodFacts.loading') : t('openFoodFacts.lookupAndCheck')}
+          </button>
+        </form>
+        {offError && <p className="mt-2 text-xs text-[#B45309]">{offError}</p>}
+        <p className="mt-2.5 text-[11px] leading-relaxed text-[#526058]">
+          {t('openFoodFacts.attributionNotice')}
+        </p>
       </Card>
     </div>
   );

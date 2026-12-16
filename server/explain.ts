@@ -1,4 +1,5 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import { callOpenAiCompatibleJson, isValidHttpEndpoint } from './aiProvider.ts';
 
 export type SupportedExplainLanguage = 'en' | 'kn' | 'hi' | 'ta';
 
@@ -188,18 +189,13 @@ export async function generateLanguageAwareExplanation(
   payload: ExplainRequestPayload,
   apiKey: string | undefined = process.env.GEMINI_API_KEY
 ): Promise<ExplainSummaryResponse | ExplainAskResponse> {
-  if (!apiKey || apiKey.trim().length === 0) {
+  const compatibleEndpoint = process.env.AI_COMPATIBLE_ENDPOINT?.trim() ?? '';
+  const hasCompatible = isValidHttpEndpoint(compatibleEndpoint);
+  const hasGemini = Boolean(apiKey && apiKey.trim().length > 0);
+
+  if (!hasGemini && !hasCompatible) {
     throw new ExplainServiceError(503, 'GEMINI_NOT_CONFIGURED', 'Gemini API key is not configured on the server.');
   }
-
-  const ai = new GoogleGenAI({
-    apiKey: apiKey.trim(),
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
 
   const targetLang = LANGUAGE_LABELS[payload.language];
   const systemRules = [
@@ -214,34 +210,70 @@ export async function generateLanguageAwareExplanation(
   const contextJson = buildSafetyContext(payload);
   const prompt =
     payload.mode === 'ask'
-      ? `${systemRules}\n\nScanned product data:\n${contextJson}\n\nUser question: "${payload.question}"\nAnswer clearly in ${targetLang.name} (${targetLang.native}).`
-      : `${systemRules}\n\nScanned product data:\n${contextJson}\n\nProvide a friendly structured summary, why this classification applies, up to 4 helpful ingredient/additive notes, and practical guidance in ${targetLang.name} (${targetLang.native}).`;
+      ? `${systemRules}\n\nScanned product data:\n${contextJson}\n\nUser question: "${payload.question}"\nReturn JSON {"answer": "..."} in ${targetLang.name} (${targetLang.native}).`
+      : `${systemRules}\n\nScanned product data:\n${contextJson}\n\nReturn JSON {"summary":"...","whyClassification":"...","ingredientNotes":["..."],"guidance":"..."} in ${targetLang.name} (${targetLang.native}).`;
 
   const schema = payload.mode === 'ask' ? ASK_SCHEMA : SUMMARY_SCHEMA;
-  const models = [PRIMARY_EXPLAIN_MODEL, FALLBACK_EXPLAIN_MODEL];
   let lastError: unknown;
 
-  for (const model of models) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 14000);
-    try {
-      const response = await ai.models.generateContent({
-        model,
-        contents: prompt,
-        config: {
-          responseMimeType: 'application/json',
-          responseSchema: schema,
-          abortSignal: controller.signal,
-          ...(model === 'gemini-4-hydrogen' ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+  if (hasGemini && apiKey) {
+    const ai = new GoogleGenAI({
+      apiKey: apiKey.trim(),
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
         },
-      });
-      clearTimeout(timer);
-      const raw = (response.text ?? '').trim();
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      },
+    });
+    const models = [PRIMARY_EXPLAIN_MODEL, FALLBACK_EXPLAIN_MODEL];
+
+    for (const model of models) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 14000);
+      try {
+        const response = await ai.models.generateContent({
+          model,
+          contents: prompt,
+          config: {
+            responseMimeType: 'application/json',
+            responseSchema: schema,
+            abortSignal: controller.signal,
+            ...(model === 'gemini-4-hydrogen' ? { thinkingConfig: { thinkingLevel: ThinkingLevel.LOW } } : {}),
+          },
+        });
+        clearTimeout(timer);
+        const raw = (response.text ?? '').trim();
+        const parsed = JSON.parse(raw) as Record<string, unknown>;
+        if (payload.mode === 'ask') {
+          const answer = typeof parsed.answer === 'string' ? parsed.answer.trim() : '';
+          if (!answer) throw new Error('Empty answer');
+          return { answer, language: payload.language, model };
+        }
+        return {
+          summary: typeof parsed.summary === 'string' ? parsed.summary.trim() : '',
+          whyClassification: typeof parsed.whyClassification === 'string' ? parsed.whyClassification.trim() : '',
+          ingredientNotes: Array.isArray(parsed.ingredientNotes)
+            ? parsed.ingredientNotes.filter((x): x is string => typeof x === 'string').slice(0, 4)
+            : [],
+          guidance: typeof parsed.guidance === 'string' ? parsed.guidance.trim() : '',
+          language: payload.language,
+          model,
+        };
+      } catch (err) {
+        clearTimeout(timer);
+        lastError = err;
+      }
+    }
+  }
+
+  if (hasCompatible) {
+    try {
+      const parsed = await callOpenAiCompatibleJson({ prompt });
+      const fallbackModel = process.env.AI_COMPATIBLE_MODEL?.trim() || 'openai-compatible';
       if (payload.mode === 'ask') {
         const answer = typeof parsed.answer === 'string' ? parsed.answer.trim() : '';
         if (!answer) throw new Error('Empty answer');
-        return { answer, language: payload.language, model };
+        return { answer, language: payload.language, model: fallbackModel };
       }
       return {
         summary: typeof parsed.summary === 'string' ? parsed.summary.trim() : '',
@@ -251,10 +283,9 @@ export async function generateLanguageAwareExplanation(
           : [],
         guidance: typeof parsed.guidance === 'string' ? parsed.guidance.trim() : '',
         language: payload.language,
-        model,
+        model: fallbackModel,
       };
     } catch (err) {
-      clearTimeout(timer);
       lastError = err;
     }
   }

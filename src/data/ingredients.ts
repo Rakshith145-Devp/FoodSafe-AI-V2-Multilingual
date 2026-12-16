@@ -1,4 +1,31 @@
-import type { AllergenId, DietId } from '@/types';
+import additivesData from '@/data/dictionaries/additives.json' with { type: 'json' };
+import ingredientsData from '@/data/dictionaries/ingredients.json' with { type: 'json' };
+import type { AllergenId, DietId, IngredientCategory } from '@/types';
+
+export interface AdditiveDictionaryEntry {
+  ins: string;
+  eNumber: string;
+  commonName: string;
+  aliases: string[];
+  function: string;
+  source: string;
+  note: string;
+  concern: boolean;
+  relatedAllergen: AllergenId | null;
+}
+
+export interface IngredientDictionaryEntry {
+  id: string;
+  commonName: string;
+  aliases: string[];
+  category: IngredientCategory;
+  explanation: string;
+  allergen: AllergenId | null;
+  allergenCertainty: 'confirmed' | 'ambiguous' | 'none';
+}
+
+export const ADDITIVE_DICTIONARY = additivesData as AdditiveDictionaryEntry[];
+export const INGREDIENT_DICTIONARY = ingredientsData as IngredientDictionaryEntry[];
 
 export const ALLERGEN_META: Record<AllergenId, { label: string; synonyms: string[]; relatedDiet: DietId | null }> = {
   milk: {
@@ -139,23 +166,187 @@ export const NON_VEGAN: string[] = [
   'fish', 'anchovy', 'chicken', 'beef', 'mutton', 'pork', 'lanolin', 'collagen', 'isinglass', 'shrimp',
 ];
 
-export const ADDITIVE_META: { match: RegExp; name: string; note: string; concern: boolean }[] = [
-  { match: /e ?102|tartrazine/i, name: 'E102 Tartrazine', note: 'Artificial colour; linked to hyperactivity in sensitive children', concern: true },
-  { match: /e ?110|sunset yellow/i, name: 'E110 Sunset Yellow', note: 'Artificial colour; UK requires a warning notice', concern: true },
-  { match: /e ?124|ponceau/i, name: 'E124 Ponceau 4R', note: 'Artificial colour; linked to hyperactivity in sensitive children', concern: true },
-  { match: /e ?129|allura red/i, name: 'E129 Allura Red', note: 'Artificial colour; UK requires a warning notice', concern: true },
-  { match: /e ?211|sodium benzoate/i, name: 'E211 Sodium Benzoate', note: 'Preservative; may combine with colourings', concern: true },
-  { match: /e ?621|monosodium glutamate|msg/i, name: 'E621 MSG', note: 'Flavour enhancer; adds sodium', concern: true },
-  { match: /e ?951|aspartame/i, name: 'E951 Aspartame', note: 'Intense sweetener; avoid with PKU', concern: true },
-  { match: /e ?950|acesulfame/i, name: 'E950 Acesulfame K', note: 'Intense sweetener', concern: true },
-  { match: /e ?322|lecithin/i, name: 'E322 Lecithin', note: 'Emulsifier; often soy-derived', concern: false },
-  { match: /e ?300|ascorbic/i, name: 'E300 Vitamin C', note: 'Antioxidant, generally safe', concern: false },
-  { match: /e ?306/i, name: 'E306 Vitamin E', note: 'Antioxidant, generally safe', concern: false },
-  { match: /e ?330|citric acid/i, name: 'E330 Citric Acid', note: 'Acidity regulator, generally safe', concern: false },
-  { match: /e ?202|potassium sorbate/i, name: 'E202 Potassium Sorbate', note: 'Preservative', concern: false },
-  { match: /e ?466|carboxymethylcellulose/i, name: 'E466 CMC', note: 'Thickener', concern: false },
-  { match: /e ?551|silicon dioxide/i, name: 'E551 Anti-caking', note: 'Anti-caking agent', concern: false },
-];
+function escapeRegex(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function buildAdditiveMatcher(entry: AdditiveDictionaryEntry): RegExp {
+  const numPart = entry.ins.replace(/([a-z]+)$/i, '(?:\\s*$1)?');
+  const codePattern = `(?:e|ins)\\s*-?\\s*${numPart}(?:\\s*\\([ivx]+\\))?`;
+  const textAliases = entry.aliases
+    .filter((a) => !/^(?:e|ins)\s*-?\s*\d+/i.test(a))
+    .map((a) => `\\b${escapeRegex(a)}\\b`);
+  return new RegExp([`\\b${codePattern}\\b`, ...textAliases].join('|'), 'i');
+}
+
+export const ADDITIVE_META: {
+  match: RegExp;
+  code: string;
+  ins: string;
+  commonName: string;
+  name: string;
+  functionClass: string;
+  source: string;
+  note: string;
+  concern: boolean;
+  relatedAllergen: AllergenId | null;
+}[] = ADDITIVE_DICTIONARY.map((entry) => ({
+  match: buildAdditiveMatcher(entry),
+  code: entry.eNumber,
+  ins: entry.ins,
+  commonName: entry.commonName,
+  name: `${entry.eNumber} ${entry.commonName}`,
+  functionClass: entry.function,
+  source: entry.source,
+  note: entry.note,
+  concern: entry.concern,
+  relatedAllergen: entry.relatedAllergen,
+}));
+
+export function lookupAdditiveByCode(codeOrName: string): AdditiveDictionaryEntry | null {
+  const cleaned = codeOrName.trim().toLowerCase();
+  if (!cleaned) return null;
+  const numMatch = cleaned.match(/\b(?:e|ins)\s*-?\s*(\d{3}[a-d]?)\b/i);
+  if (numMatch) {
+    const target = numMatch[1].toLowerCase();
+    const byCode = ADDITIVE_DICTIONARY.find(
+      (item) => item.ins.toLowerCase() === target || item.eNumber.toLowerCase() === `e${target}`
+    );
+    if (byCode) return byCode;
+  }
+  return (
+    ADDITIVE_DICTIONARY.find((item) =>
+      item.aliases.some((alias) => new RegExp(`\\b${escapeRegex(alias)}\\b`, 'i').test(cleaned))
+    ) ?? null
+  );
+}
 
 export const HIGH_SUGAR_TERMS = ['sugar', 'sucrose', 'glucose', 'fructose', 'dextrose', 'maltose', 'syrup', 'honey', 'molasses', 'maltodextrin', 'fruit juice concentrate', 'corn syrup'];
 export const SODIUM_TERMS = ['salt', 'sodium chloride', 'sodium', 'baking soda', 'sodium bicarbonate', 'monosodium glutamate', 'brine', 'disodium', 'soy sauce'];
+
+export interface IngredientReferenceEntry {
+  match: RegExp;
+  category: IngredientCategory;
+  explanationKey: string;
+}
+
+/**
+ * Modular local food-ingredient reference database.
+ * Explanations stay factual and cautious — never inventing unverified medical claims.
+ */
+export const INGREDIENT_REFERENCE: IngredientReferenceEntry[] = [
+  { match: /\b(?:wheat|maida|atta|suji|sooji|rava|barley|rye|oat|oats|rice|corn|maize|starch|cornstarch|flour|cereal|semolina|ragi|millet|quinoa)\b/i, category: 'grain', explanationKey: 'ingredientRef.grain' },
+  { match: /\b(?:milk|whey|casein|caseinate|lactose|butter|ghee|cream|cheese|yogurt|yoghurt|paneer|curd|khoya|mawa)\b/i, category: 'dairy', explanationKey: 'ingredientRef.dairy' },
+  { match: /\b(?:soy|soya|soybean|tofu|edamame|peanut|groundnut|arachis|chickpea|lentil|dal|bean|pea protein)\b/i, category: 'legume', explanationKey: 'ingredientRef.legume' },
+  { match: /\b(?:sugar|sucrose|glucose|fructose|dextrose|maltose|syrup|honey|jaggery|molasses|maltodextrin|aspartame|sucralose|stevia|acesulfame)\b/i, category: 'sweetener', explanationKey: 'ingredientRef.sweetener' },
+  { match: /\b(?:palm|palmolein|sunflower|canola|rapeseed|coconut oil|olive oil|peanut oil|soybean oil|vegetable oil|vegetable fat|cocoa butter|shortening|oil|fat)\b/i, category: 'oil_fat', explanationKey: 'ingredientRef.oil_fat' },
+  { match: /\b(?:protein isolate|protein concentrate|egg|albumin|gelatin|collagen|yeast extract)\b/i, category: 'protein', explanationKey: 'ingredientRef.protein' },
+  { match: /\b(?:benzoate|sorbate|nitrite|nitrate|sulfite|sulphite|propionate|preservative|e\s?20\d|e\s?21\d|e\s?22\d|ins\s?20\d|ins\s?21\d|ins\s?22\d)\b/i, category: 'preservative', explanationKey: 'ingredientRef.preservative' },
+  { match: /\b(?:msg|monosodium glutamate|flavour enhancer|flavor enhancer|disodium|e\s?62\d|ins\s?62\d)\b/i, category: 'flavour_enhancer', explanationKey: 'ingredientRef.flavour_enhancer' },
+  { match: /\b(?:lecithin|emulsifier|monoglyceride|diglyceride|polysorbate|e\s?322|e\s?47\d|ins\s?322|ins\s?47\d)\b/i, category: 'emulsifier', explanationKey: 'ingredientRef.emulsifier' },
+  { match: /\b(?:tartrazine|sunset yellow|allura red|ponceau|caramel colou?r|annatto|curcumin|colou?r|e\s?1\d{2}|ins\s?1\d{2})\b/i, category: 'colouring', explanationKey: 'ingredientRef.colouring' },
+  { match: /\b(?:citric acid|malic acid|lactic acid|acetic acid|vinegar|ascorbic acid|acidity regulator|e\s?330|e\s?300|ins\s?330|ins\s?300)\b/i, category: 'acidulant', explanationKey: 'ingredientRef.acidulant' },
+  { match: /\b(?:salt|sodium|spices?|chili|chilli|turmeric|cumin|pepper|garlic|onion|herb|flavouring|flavoring|vanilla|cinnamon|cardamom)\b/i, category: 'seasoning', explanationKey: 'ingredientRef.seasoning' },
+  { match: /\b(?:tomato|potato|apple|banana|mango|fruit|vegetable|cocoa|chocolate|almond|cashew|walnut|pistachio|raisin|sesame)\b/i, category: 'fruit_veg', explanationKey: 'ingredientRef.fruit_veg' },
+  { match: /\b(?:water|aqua|raising agent|baking soda|bicarbonate|e\s?500|e\s?503|ins\s?500|ins\s?503|glycerol|e\s?422|ins\s?422|antioxidant|stabiliser|stabilizer|thickener|(?:e|ins)\s?\d{3}[a-d]?)\b/i, category: 'additive', explanationKey: 'ingredientRef.additive' },
+];
+
+export function lookupIngredientReference(ingredientToken: string): {
+  recognized: boolean;
+  category: IngredientCategory;
+  explanationKey: string;
+} {
+  const cleaned = ingredientToken.trim();
+  for (const entry of INGREDIENT_REFERENCE) {
+    if (entry.match.test(cleaned)) {
+      return {
+        recognized: true,
+        category: entry.category,
+        explanationKey: entry.explanationKey,
+      };
+    }
+  }
+  return {
+    recognized: false,
+    category: 'unknown',
+    explanationKey: 'ingredientRef.unknown',
+  };
+}
+
+export interface DetailedIngredientLookup {
+  originalTerm: string;
+  commonName: string;
+  simpleExplanation: string;
+  category: IngredientCategory;
+  explanationKey: string;
+  allergen?: AllergenId;
+  allergenCertainty: 'confirmed' | 'ambiguous' | 'none';
+  matchedInDictionary: boolean;
+}
+
+export function lookupDetailedIngredient(ingredientToken: string): DetailedIngredientLookup {
+  const originalTerm = ingredientToken.trim();
+  const lower = originalTerm.toLowerCase();
+
+  // Check exact / longer alias matches first so "soy lecithin" beats generic "lecithin"
+  let bestEntry: IngredientDictionaryEntry | null = null;
+  let bestAliasLen = 0;
+  for (const entry of INGREDIENT_DICTIONARY) {
+    for (const alias of entry.aliases) {
+      const re = new RegExp(`\\b${escapeRegex(alias)}\\b`, 'i');
+      if (re.test(lower) && alias.length > bestAliasLen) {
+        bestEntry = entry;
+        bestAliasLen = alias.length;
+      }
+    }
+  }
+
+  // Avoid flagging explicit non-soy oils (e.g., palmolein / sunflower oil) as ambiguous vegetable oil
+  if (
+    bestEntry &&
+    bestEntry.id === 'unspecified-veg-oil' &&
+    /\b(?:palm|palmolein|sunflower|coconut|olive|canola|rapeseed|corn|maize|rice bran|mustard|sesame|groundnut|peanut)\b/i.test(lower)
+  ) {
+    bestEntry = null;
+  }
+
+  const ref = lookupIngredientReference(originalTerm);
+  if (bestEntry) {
+    return {
+      originalTerm,
+      commonName: bestEntry.commonName,
+      simpleExplanation: bestEntry.explanation,
+      category: bestEntry.category,
+      explanationKey: ref.recognized ? ref.explanationKey : `ingredientRef.${bestEntry.category}`,
+      allergen: bestEntry.allergen ?? undefined,
+      allergenCertainty: bestEntry.allergenCertainty,
+      matchedInDictionary: true,
+    };
+  }
+
+  const additive = lookupAdditiveByCode(originalTerm);
+  if (additive) {
+    return {
+      originalTerm,
+      commonName: `${additive.commonName} (${additive.eNumber} / INS ${additive.ins})`,
+      simpleExplanation: `${additive.function}. Source: ${additive.source}. ${additive.note}`,
+      category: ref.recognized ? ref.category : 'additive',
+      explanationKey: ref.recognized ? ref.explanationKey : 'ingredientRef.additive',
+      allergen: additive.relatedAllergen ?? undefined,
+      allergenCertainty: additive.relatedAllergen ? 'ambiguous' : 'none',
+      matchedInDictionary: true,
+    };
+  }
+
+  return {
+    originalTerm,
+    commonName: originalTerm,
+    simpleExplanation: ref.recognized
+      ? ''
+      : 'Not yet listed in our local reference dictionary—check the physical pack if sensitive.',
+    category: ref.category,
+    explanationKey: ref.explanationKey,
+    allergenCertainty: 'none',
+    matchedInDictionary: ref.recognized,
+  };
+}

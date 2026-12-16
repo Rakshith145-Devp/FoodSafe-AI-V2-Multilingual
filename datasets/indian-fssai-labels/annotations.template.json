@@ -1,0 +1,24 @@
+{
+  "$schema": "./schema.json",
+  "datasetName": "FoodSafe AI — Self-Captured Indian FSSAI Label Dataset",
+  "version": "1.0.0",
+  "note": "Empty template ready for team-captured packaged food photographs. Add verified records under 'records' without inventing entries.",
+  "templateExample": {
+    "productId": "",
+    "imageId": "",
+    "imageCategory": "ingredient",
+    "imagePath": "images/ingredient/",
+    "exactLabelText": "",
+    "ingredients": [],
+    "declaredAllergens": [],
+    "possibleCrossContact": [],
+    "additives": [],
+    "expiryDate": null,
+    "sugarPer100g": null,
+    "sodiumMgPer100g": null,
+    "imageQuality": "clear",
+    "source": "self_captured_mobile",
+    "verificationStatus": "unverified"
+  },
+  "records": []
+}

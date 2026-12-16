@@ -1,10 +1,13 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { History, Home, ScanLine, ShieldCheck, UserRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import AuthModal from '@/components/AuthModal';
+import { ConnectionStatusChip } from '@/components/ConnectionBanner';
+import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { changeAppLanguage } from '@/i18n';
 import { getLanguageOption, isSupportedLanguage } from '@/i18n/languages';
 import {
+  hydrateAuthFromIdb,
   loadAccountHistory,
   loadAccountProfile,
   loadCurrentUser,
@@ -14,16 +17,28 @@ import {
   signInAccount,
   signOutAccount,
 } from '@/lib/auth';
+import { useConnectivityState } from '@/lib/connectivity';
+import { preloadOfflineOcrAssets } from '@/lib/ocr';
 import {
   HISTORY_LIMIT,
+  hydrateDeviceStorageFromIdb,
   loadHistory,
   loadLanguage,
   loadProfile,
+  loadSyncConsent,
   saveHistory as persistHistory,
   saveProfile as persistProfile,
+  saveSyncConsent,
 } from '@/lib/storage';
+import {
+  countPendingSyncScans,
+  prepareScanForSave,
+  reconcileHistorySyncStatusOnConsentChange,
+  syncPendingScans,
+} from '@/lib/sync';
 import { BrandLogo, LanguageSelector, cn } from '@/lib/ui';
 import AboutScreen from '@/screens/AboutScreen';
+import CompareScreen from '@/screens/CompareScreen';
 import DashboardScreen from '@/screens/DashboardScreen';
 import HistoryScreen from '@/screens/HistoryScreen';
 import ProfileScreen from '@/screens/ProfileScreen';
@@ -41,6 +56,8 @@ const NAV_ITEMS: { id: TabId; labelKey: string; icon: typeof Home }[] = [
 
 export default function App() {
   const { t } = useTranslation();
+  const connectivity = useConnectivityState();
+  const { hydrateLocalOnlyMode } = connectivity;
   const [tab, setTab] = useState<TabId>('dashboard');
   const [user, setUser] = useState<AuthUser | null>(() => loadCurrentUser());
   const [profile, setProfile] = useState<Profile>(() => {
@@ -67,17 +84,85 @@ export default function App() {
     }
     return loadLanguage();
   });
+  const [syncConsent, setSyncConsent] = useState<boolean>(() => loadSyncConsent());
+  const [isSyncing, setIsSyncing] = useState(false);
   const [currentId, setCurrentId] = useState<string | null>(null);
+  const [compareAId, setCompareAId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+
+  const touchedRef = useRef({
+    user: false,
+    profile: false,
+    history: false,
+    language: false,
+    syncConsent: false,
+    localOnlyMode: false,
+  });
 
   useEffect(() => {
     changeAppLanguage(language);
   }, [language]);
 
   useEffect(() => {
+    if (!connectivity.isOnline) return;
+    const timer = setTimeout(() => {
+      void preloadOfflineOcrAssets();
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [connectivity.isOnline]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const [deviceData, authData] = await Promise.all([
+        hydrateDeviceStorageFromIdb(),
+        hydrateAuthFromIdb(),
+      ]);
+      if (cancelled) return;
+
+      if (!touchedRef.current.syncConsent) {
+        setSyncConsent(deviceData.syncConsent);
+      }
+      if (!touchedRef.current.localOnlyMode) {
+        hydrateLocalOnlyMode(deviceData.localOnlyMode);
+      }
+
+      if (authData.user && !touchedRef.current.user) {
+        setUser(authData.user);
+        if (authData.profile && !touchedRef.current.profile) {
+          setProfile(authData.profile);
+        }
+        if (authData.history.length > 0 && !touchedRef.current.history) {
+          setHistory(authData.history);
+        }
+        const acctLang = authData.profile?.language;
+        if (acctLang && isSupportedLanguage(acctLang) && !touchedRef.current.language) {
+          setLanguage(acctLang);
+          changeAppLanguage(acctLang);
+        }
+      } else {
+        if (!touchedRef.current.profile) {
+          setProfile(deviceData.profile);
+        }
+        if (!touchedRef.current.history && deviceData.history.length > 0) {
+          setHistory(deviceData.history);
+        }
+        if (!touchedRef.current.language) {
+          setLanguage(deviceData.language);
+          changeAppLanguage(deviceData.language);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrateLocalOnlyMode]);
+
+  useEffect(() => {
     if (!toast) return;
-    const timer = setTimeout(() => setToast(null), 2600);
+    const timer = setTimeout(() => setToast(null), 2800);
     return () => clearTimeout(timer);
   }, [toast]);
 
@@ -88,6 +173,7 @@ export default function App() {
 
   const persistProfileState = useCallback(
     (nextProfile: Profile, activeUser: AuthUser | null = user) => {
+      touchedRef.current.profile = true;
       setProfile(nextProfile);
       persistProfile(nextProfile);
       if (activeUser) {
@@ -99,6 +185,7 @@ export default function App() {
 
   const persistHistoryState = useCallback(
     (updater: (prev: ScanResult[]) => ScanResult[], activeUser: AuthUser | null = user) => {
+      touchedRef.current.history = true;
       setHistory((prev) => {
         const next = updater(prev).slice(0, HISTORY_LIMIT);
         persistHistory(next);
@@ -113,6 +200,7 @@ export default function App() {
 
   const handleLanguageChange = useCallback(
     (nextLang: LanguageCode) => {
+      touchedRef.current.language = true;
       setLanguage(nextLang);
       changeAppLanguage(nextLang);
       const updatedProfile: Profile = { ...profile, language: nextLang };
@@ -124,14 +212,134 @@ export default function App() {
   );
 
   const handleSaveProfile = (nextProfile: Profile) => {
-    const withLang = { ...nextProfile, language };
+    const withLang = { ...nextProfile, language, syncConsent };
     persistProfileState(withLang);
     setToast(t('profile.savedToast'));
   };
 
+  const handleToggleLocalOnlyMode = useCallback(
+    (enabled: boolean) => {
+      touchedRef.current.localOnlyMode = true;
+      connectivity.setLocalOnlyMode(enabled);
+      setToast(
+        enabled ? t('connectivity.localOnlyEnabledToast') : t('connectivity.onlineRestoredToast')
+      );
+    },
+    [connectivity, t]
+  );
+
+  const handleToggleSyncConsent = useCallback(
+    (enabled: boolean) => {
+      touchedRef.current.syncConsent = true;
+      setSyncConsent(enabled);
+      saveSyncConsent(enabled);
+      persistProfileState({ ...profile, syncConsent: enabled });
+      persistHistoryState((prev) => reconcileHistorySyncStatusOnConsentChange(prev, enabled));
+    },
+    [persistHistoryState, persistProfileState, profile]
+  );
+
+  const ownerId = user?.id ?? 'device';
+  const pendingSyncCount = countPendingSyncScans(history);
+
+  const handleSyncNow = useCallback(
+    async (silent = false) => {
+      if (connectivity.localOnlyMode || !connectivity.isOnline || !syncConsent || isSyncing) return;
+      if (countPendingSyncScans(history) === 0) return;
+      setIsSyncing(true);
+      try {
+        const outcome = await syncPendingScans({
+          scans: history,
+          ownerId,
+          isOnline: connectivity.isOnline,
+          syncConsent,
+          isLocalOnlyMode: connectivity.localOnlyMode,
+        });
+        if (!outcome.ran) return;
+
+        const now = new Date().toISOString();
+        const syncedSet = new Set(outcome.syncedIds);
+        const failedSet = new Set(outcome.failedIds);
+        const conflictSet = new Set(outcome.conflictIds);
+
+        persistHistoryState((prev) =>
+          prev.map((item) => {
+            if (syncedSet.has(item.id)) {
+              return {
+                ...item,
+                syncStatus: 'synced',
+                syncedAt: now,
+                lastSyncError: undefined,
+              };
+            }
+            if (conflictSet.has(item.id)) {
+              return {
+                ...item,
+                syncStatus: 'local-only',
+                lastSyncError: 'server_newer',
+              };
+            }
+            if (failedSet.has(item.id)) {
+              return {
+                ...item,
+                syncStatus: 'failed',
+                syncAttempts: (item.syncAttempts ?? 0) + 1,
+                lastSyncError: outcome.error,
+              };
+            }
+            return item;
+          })
+        );
+
+        if (outcome.conflictIds.length > 0) {
+          setToast(t('connectivity.syncConflictNote', { count: outcome.conflictIds.length }));
+        } else if (!silent && outcome.syncedIds.length > 0) {
+          setToast(t('connectivity.syncDoneToast', { count: outcome.syncedIds.length }));
+        } else if (!silent && outcome.failedIds.length > 0) {
+          setToast(t('connectivity.syncPartialToast'));
+        }
+      } finally {
+        setIsSyncing(false);
+      }
+    },
+    [connectivity.isOnline, connectivity.localOnlyMode, history, isSyncing, ownerId, persistHistoryState, syncConsent, t]
+  );
+
+  useEffect(() => {
+    if (
+      connectivity.localOnlyMode ||
+      !connectivity.isOnline ||
+      !syncConsent ||
+      pendingSyncCount === 0 ||
+      isSyncing
+    ) {
+      return;
+    }
+    const timer = setTimeout(() => {
+      void handleSyncNow(true);
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [
+    connectivity.isOnline,
+    connectivity.localOnlyMode,
+    handleSyncNow,
+    isSyncing,
+    pendingSyncCount,
+    syncConsent,
+  ]);
+
   const addResult = (result: ScanResult) => {
-    persistHistoryState((prev) => [result, ...prev]);
-    setCurrentId(result.id);
+    const prepared = prepareScanForSave(result, { ownerId, syncConsent });
+    persistHistoryState((prev) => [prepared, ...prev]);
+    setCurrentId(prepared.id);
+  };
+
+  const updateScan = (updated: ScanResult) => {
+    const prepared = prepareScanForSave(updated, { ownerId, syncConsent });
+    persistHistoryState((prev) =>
+      prev.map((item) => (item.id === prepared.id ? prepared : item))
+    );
+    setToast(t('editText.correctedToast'));
   };
 
   const deleteResult = (id: string) => {
@@ -150,6 +358,11 @@ export default function App() {
   const openResult = (id: string) => {
     setCurrentId(id);
     navigateTo('results');
+  };
+
+  const openCompare = (firstId?: string) => {
+    setCompareAId(firstId ?? current?.id ?? history[0]?.id ?? null);
+    navigateTo('compare');
   };
 
   const cacheAiExplanation = useCallback(
@@ -172,6 +385,7 @@ export default function App() {
   );
 
   const handleSignIn = async (email: string, password: string) => {
+    touchedRef.current.user = true;
     const signedIn = await signInAccount({ email, password });
     setUser(signedIn);
     const acctProfile = loadAccountProfile(signedIn.id) ?? { ...profile, name: signedIn.name };
@@ -187,10 +401,12 @@ export default function App() {
   };
 
   const handleRegister = async (name: string, email: string, password: string) => {
+    touchedRef.current.user = true;
     const initialProfile: Profile = {
       ...profile,
       name: profile.name.trim() ? profile.name : name,
       language,
+      syncConsent,
     };
     const created = await registerAccount({
       name,
@@ -205,6 +421,7 @@ export default function App() {
   };
 
   const handleSignOut = () => {
+    touchedRef.current.user = true;
     signOutAccount();
     setUser(null);
     const deviceProfile = loadProfile();
@@ -220,7 +437,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-[#F7F6F2] text-[#1B2420] pb-20 md:pb-12">
       <header className="sticky top-0 z-30 border-b border-[#E3E7E1] bg-white/95 backdrop-blur-md">
-        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-4 px-4 sm:h-16 sm:gap-8 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-6xl items-center justify-between gap-3 px-4 sm:h-16 sm:gap-6 sm:px-6">
           <button
             type="button"
             onClick={() => navigateTo('dashboard')}
@@ -232,7 +449,7 @@ export default function App() {
             </span>
           </button>
 
-          <nav className="hidden items-center gap-6 md:flex" aria-label="Main navigation">
+          <nav className="hidden items-center gap-5 md:flex" aria-label="Main navigation">
             {NAV_ITEMS.map((item) => {
               const active = tab === item.id;
               return (
@@ -262,7 +479,16 @@ export default function App() {
             })}
           </nav>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
+            <ConnectionStatusChip
+              mode={connectivity.mode}
+              pendingSyncCount={pendingSyncCount}
+              isSyncing={isSyncing}
+              localOnlyMode={connectivity.localOnlyMode}
+              syncConsent={syncConsent}
+              onSyncNow={() => void handleSyncNow(false)}
+            />
+            <PWAInstallButton compact />
             <LanguageSelector
               id="header-language-select"
               value={language}
@@ -279,6 +505,12 @@ export default function App() {
             profile={profile}
             user={user}
             history={history}
+            connectionMode={connectivity.mode}
+            localOnlyMode={connectivity.localOnlyMode}
+            syncConsent={syncConsent}
+            pendingSyncCount={pendingSyncCount}
+            isSyncing={isSyncing}
+            onSyncNow={() => void handleSyncNow(false)}
             onNavigate={navigateTo}
             onOpenResult={openResult}
             onOpenAuth={() => setAuthOpen(true)}
@@ -287,6 +519,11 @@ export default function App() {
         {tab === 'scan' && (
           <ScanScreen
             profile={profile}
+            connectionMode={connectivity.mode}
+            localOnlyMode={connectivity.localOnlyMode}
+            isOnline={connectivity.isOnline}
+            onAiUnavailable={connectivity.markAiUnavailable}
+            onAiAvailable={() => connectivity.markAiAvailable()}
             onComplete={addResult}
             onViewResult={openResult}
             onBackToDashboard={() => navigateTo('dashboard')}
@@ -298,16 +535,41 @@ export default function App() {
             result={current}
             profile={profile}
             language={language}
+            connectionMode={connectivity.mode}
+            syncConsent={syncConsent}
+            isOnline={connectivity.isOnline}
+            canCompare={history.length >= 2}
             onCacheExplanation={cacheAiExplanation}
+            onUpdateScan={updateScan}
+            onAiUnavailable={connectivity.markAiUnavailable}
+            onAiAvailable={() => connectivity.markAiAvailable()}
             onGoToScan={() => navigateTo('scan')}
+            onCompare={openCompare}
           />
         )}
         {tab === 'history' && (
           <HistoryScreen
             history={history}
+            pendingSyncCount={pendingSyncCount}
+            connectionMode={connectivity.mode}
+            syncConsent={syncConsent}
+            isOnline={connectivity.isOnline}
+            isSyncing={isSyncing}
+            onSyncNow={() => void handleSyncNow(false)}
             onOpen={openResult}
             onDelete={deleteResult}
             onClear={clearHistory}
+            onGoToScan={() => navigateTo('scan')}
+            onCompare={openCompare}
+          />
+        )}
+        {tab === 'compare' && (
+          <CompareScreen
+            history={history}
+            profile={profile}
+            initialAId={compareAId}
+            onBack={() => navigateTo('history')}
+            onOpenScan={openResult}
             onGoToScan={() => navigateTo('scan')}
           />
         )}
@@ -316,8 +578,16 @@ export default function App() {
             profile={profile}
             user={user}
             language={language}
+            connectionMode={connectivity.mode}
+            localOnlyMode={connectivity.localOnlyMode}
+            syncConsent={syncConsent}
+            pendingSyncCount={pendingSyncCount}
+            isSyncing={isSyncing}
             onSave={handleSaveProfile}
             onLanguageChange={handleLanguageChange}
+            onToggleLocalOnlyMode={handleToggleLocalOnlyMode}
+            onToggleSyncConsent={handleToggleSyncConsent}
+            onSyncNow={() => void handleSyncNow(false)}
             onOpenAuth={() => setAuthOpen(true)}
             onSignOut={handleSignOut}
             onOpenAbout={() => navigateTo('about')}

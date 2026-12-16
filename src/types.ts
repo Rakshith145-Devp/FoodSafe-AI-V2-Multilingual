@@ -5,12 +5,51 @@ export type Verdict = 'safe' | 'caution' | 'danger';
 
 export type LanguageCode = 'en' | 'kn' | 'hi' | 'ta';
 
+export type SyncStatus = 'local-only' | 'pending' | 'synced' | 'failed';
+export type ConnectionMode = 'online-ai-ready' | 'online-ai-unavailable' | 'offline-local';
+
+export type IngredientCategory =
+  | 'grain'
+  | 'dairy'
+  | 'legume'
+  | 'sweetener'
+  | 'oil_fat'
+  | 'protein'
+  | 'additive'
+  | 'preservative'
+  | 'flavour_enhancer'
+  | 'emulsifier'
+  | 'colouring'
+  | 'seasoning'
+  | 'acidulant'
+  | 'fruit_veg'
+  | 'other'
+  | 'unknown';
+
+export interface IngredientInsight {
+  name: string;
+  status: 'confirmed_allergen' | 'possible_match' | 'recognized' | 'unknown';
+  category: IngredientCategory;
+  explanationKey: string;
+  matchedAllergen?: AllergenId;
+  originalTerm?: string;
+  commonName?: string;
+  simpleExplanation?: string;
+  allergenConnection?: {
+    allergen?: AllergenId;
+    certainty: 'confirmed' | 'possible' | 'none';
+    note?: string;
+  };
+  detectionConfidence?: number;
+}
+
 export interface Profile {
   name: string;
   allergies: AllergenId[];
   diets: DietId[];
   health: HealthId[];
   language?: LanguageCode;
+  syncConsent?: boolean;
 }
 
 export interface AuthUser {
@@ -31,6 +70,11 @@ export interface Additive {
   name: string;
   note: string;
   concern: boolean;
+  ins?: string;
+  commonName?: string;
+  functionClass?: string;
+  source?: string;
+  relatedAllergen?: AllergenId | null;
 }
 
 export interface VisionAdditiveInput {
@@ -76,11 +120,26 @@ export interface ExtractedLabel {
       precision?: 'day' | 'month';
     }>;
   };
+  mrp?: {
+    text: string;
+    amount?: number;
+    currency?: string;
+  };
+  manufacturingDate?: {
+    text: string;
+    iso?: string;
+    precision?: 'day' | 'month';
+    kind: 'mfg' | 'packed';
+  };
+  shelfLife?: string;
   sugarPer100g?: number;
   sodiumMgPer100g?: number;
   warnings: string[];
   unreadableFields?: string[];
   extractionNotes?: string[];
+  ingredientInsights?: IngredientInsight[];
+  unknownIngredients?: string[];
+  analysisCompleteness?: 'complete' | 'partial' | 'insufficient';
 }
 
 export interface Finding {
@@ -92,7 +151,36 @@ export interface Finding {
   i18nParams?: Record<string, string | number>;
 }
 
-export type ScanSource = 'gemini' | 'ocr' | 'sample';
+export type ScanSource = 'gemini' | 'ocr' | 'sample' | 'openfoodfacts';
+
+export interface OpenFoodFactsProduct {
+  barcode: string;
+  productName: string | null;
+  brands: string | null;
+  quantity: string | null;
+  ingredientsText: string | null;
+  allergensTags: string[];
+  tracesTags: string[];
+  additivesTags: string[];
+  nutriments: {
+    sugarsPer100g: number | null;
+    sodiumMgPer100g: number | null;
+    saltGPer100g: number | null;
+    energyKcalPer100g: number | null;
+  };
+  imageUrl: string | null;
+  ingredientsImageUrl: string | null;
+  nutritionImageUrl: string | null;
+  productUrl: string | null;
+  attribution: {
+    source: 'Open Food Facts';
+    license: 'Open Database License (ODbL)';
+    imageLicense: 'Creative Commons Attribution ShareAlike (CC-BY-SA)';
+    url: string;
+  };
+  cached?: boolean;
+  fetchedAt: string;
+}
 
 export interface AiExplanation {
   summary: string;
@@ -107,6 +195,7 @@ export interface AiExplanation {
 export interface ScanResult {
   id: string;
   createdAt: string;
+  updatedAt?: string;
   productName: string;
   source: ScanSource;
   ocrConfidence?: number;
@@ -121,6 +210,22 @@ export interface ScanResult {
   fallbackReason?: string;
   engineLabel?: string;
   aiExplanations?: Partial<Record<LanguageCode, AiExplanation>>;
+  openFoodFacts?: OpenFoodFactsProduct;
+  syncStatus?: SyncStatus;
+  syncedAt?: string;
+  syncAttempts?: number;
+  lastSyncError?: string;
+  ownerId?: string;
+  correctedManually?: boolean;
 }
 
-export type TabId = 'dashboard' | 'scan' | 'results' | 'history' | 'profile' | 'about';
+export interface ConnectivityHealth {
+  online: boolean;
+  aiAvailable: boolean;
+  provider: string;
+  fallbackProvider?: string;
+  checkedAt: string;
+  reason?: string;
+}
+
+export type TabId = 'dashboard' | 'scan' | 'results' | 'history' | 'profile' | 'about' | 'compare';
