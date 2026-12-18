@@ -1,6 +1,111 @@
 export type AllergenId = 'milk' | 'soy' | 'peanuts' | 'gluten';
 export type DietId = 'vegan' | 'lactose-free' | 'gluten-free';
-export type HealthId = 'diabetes' | 'hypertension';
+export type HealthId = 'diabetes' | 'hypertension' | 'heart_disease';
+
+export type ExtendedAllergyId =
+  | 'peanuts'
+  | 'tree_nuts'
+  | 'milk'
+  | 'lactose'
+  | 'soy'
+  | 'eggs'
+  | 'gluten'
+  | 'wheat'
+  | 'shellfish'
+  | 'sesame';
+
+export type ExtendedDietId =
+  | 'vegetarian'
+  | 'vegan'
+  | 'eggetarian'
+  | 'jain'
+  | 'gluten-free'
+  | 'lactose-free'
+  | 'low-carb'
+  | 'no-added-sugar';
+
+export type ExtendedHealthId =
+  | 'diabetes'
+  | 'hypertension'
+  | 'heart_disease'
+  | 'high_cholesterol';
+
+export type NutrientMetricKey =
+  | 'sugar'
+  | 'sodium'
+  | 'saturated_fat'
+  | 'cholesterol'
+  | 'calories'
+  | 'protein'
+  | 'fibre';
+
+export type NutritionGoalId = NutrientMetricKey;
+export type ProfileCategory = 'allergy' | 'diet' | 'health_condition' | 'nutrition_goal';
+export type BuilderCategory = 'allergy' | 'diet' | 'health_condition';
+
+export type NutritionalBenefitKey = 'protein' | 'fibre' | 'calcium' | 'iron' | 'potassium';
+export type NutritionalBenefitTier = 'rich' | 'source' | 'present';
+
+export interface NutritionalBenefitItem {
+  nutrient: NutritionalBenefitKey;
+  value: number;
+  unit: 'g' | 'mg';
+  basis: 'per_100g' | 'per_serving';
+  tier: NutritionalBenefitTier;
+  roleKey: string;
+}
+
+export interface NutritionalBenefitsReport {
+  items: NutritionalBenefitItem[];
+  servingSizeText?: string;
+  dataReliable: boolean;
+  missingOrUnreliableNoteKey?: string;
+}
+
+export interface CustomNutrientRule {
+  id: string;
+  nutrient: NutrientMetricKey;
+  operator: 'max' | 'min';
+  threshold: number;
+  unit: string;
+}
+
+export interface CustomProfileEntry {
+  id: string;
+  name: string;
+  category: ProfileCategory;
+  ingredientsToAvoid: string[];
+  ingredientsPreferred: string[];
+  nutrientsToMonitor: CustomNutrientRule[];
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DeletedEntryTombstone {
+  id: string;
+  deletedAt: string;
+}
+
+export interface NutritionGoalTarget {
+  operator: 'max' | 'min';
+  threshold: number;
+  unit: string;
+}
+
+export interface ProfileCustomPreferences {
+  version?: number;
+  extendedAllergies?: ExtendedAllergyId[];
+  extendedDiets?: ExtendedDietId[];
+  extendedHealthConditions?: ExtendedHealthId[];
+  nutritionGoals?: NutritionGoalId[];
+  nutritionTargets?: Partial<Record<NutrientMetricKey, NutritionGoalTarget>>;
+  customEntries?: CustomProfileEntry[];
+  deletedCustomEntryIds?: DeletedEntryTombstone[];
+  updatedAt?: string;
+  [key: string]: unknown;
+}
+
 export type Verdict = 'safe' | 'caution' | 'danger';
 
 export type LanguageCode = 'en' | 'kn' | 'hi' | 'ta';
@@ -48,6 +153,7 @@ export interface Profile {
   allergies: AllergenId[];
   diets: DietId[];
   health: HealthId[];
+  customPreferences?: ProfileCustomPreferences;
   language?: LanguageCode;
   syncConsent?: boolean;
 }
@@ -94,6 +200,16 @@ export interface VisionExtraction {
   sugarPer100g: number | null;
   sodiumMgPer100g: number | null;
   saltGPer100g: number | null;
+  saturatedFatPer100g?: number | null;
+  cholesterolMgPer100g?: number | null;
+  caloriesKcalPer100g?: number | null;
+  proteinPer100g?: number | null;
+  fibrePer100g?: number | null;
+  calciumMgPer100g?: number | null;
+  ironMgPer100g?: number | null;
+  potassiumMgPer100g?: number | null;
+  servingSizeText?: string | null;
+  detectedBarcode?: string | null;
   confidence: number;
   unreadableFields: string[];
   notes: string[];
@@ -103,6 +219,8 @@ export interface ExtractedLabel {
   ingredients: string[];
   declaredContains: AllergenId[];
   mayContain: AllergenId[];
+  rawDeclaredTerms?: string[];
+  rawMayTerms?: string[];
   flags: AllergenFlag[];
   additives: Additive[];
   additivesReliable?: boolean;
@@ -134,13 +252,38 @@ export interface ExtractedLabel {
   shelfLife?: string;
   sugarPer100g?: number;
   sodiumMgPer100g?: number;
+  saturatedFatPer100g?: number;
+  cholesterolMgPer100g?: number;
+  caloriesKcalPer100g?: number;
+  proteinPer100g?: number;
+  fibrePer100g?: number;
+  calciumMgPer100g?: number;
+  ironMgPer100g?: number;
+  potassiumMgPer100g?: number;
+  servingSizeText?: string;
   warnings: string[];
   unreadableFields?: string[];
   extractionNotes?: string[];
   ingredientInsights?: IngredientInsight[];
   unknownIngredients?: string[];
   analysisCompleteness?: 'complete' | 'partial' | 'insufficient';
+  detectedBarcode?: string;
 }
+
+export type FindingClassification =
+  | 'allergy_match'
+  | 'dietary_conflict'
+  | 'health_nutrition_concern'
+  | 'insufficient_info'
+  | 'no_conflict';
+
+export type FindingEvidenceSource =
+  | 'declared_notice'
+  | 'ingredient_list'
+  | 'may_contain_notice'
+  | 'nutrition_table'
+  | 'custom_rule'
+  | 'missing_data';
 
 export interface Finding {
   id: string;
@@ -149,6 +292,12 @@ export interface Finding {
   detail: string;
   i18nKey?: string;
   i18nParams?: Record<string, string | number>;
+  classification?: FindingClassification;
+  responsibleItem?: string;
+  evidence?: string;
+  evidenceSource?: FindingEvidenceSource;
+  ruleName?: string;
+  customEntryId?: string;
 }
 
 export type ScanSource = 'gemini' | 'ocr' | 'sample' | 'openfoodfacts';
@@ -158,6 +307,11 @@ export interface OpenFoodFactsProduct {
   productName: string | null;
   brands: string | null;
   quantity: string | null;
+  categories?: string[];
+  categoriesTags?: string[];
+  nutriscoreGrade?: string | null;
+  novaGroup?: number | null;
+  apiVersion?: 'v3';
   ingredientsText: string | null;
   allergensTags: string[];
   tracesTags: string[];
@@ -167,6 +321,15 @@ export interface OpenFoodFactsProduct {
     sodiumMgPer100g: number | null;
     saltGPer100g: number | null;
     energyKcalPer100g: number | null;
+    saturatedFatPer100g?: number | null;
+    transFatPer100g?: number | null;
+    cholesterolMgPer100g?: number | null;
+    proteinsPer100g?: number | null;
+    fiberPer100g?: number | null;
+    calciumMgPer100g?: number | null;
+    ironMgPer100g?: number | null;
+    potassiumMgPer100g?: number | null;
+    servingSizeText?: string | null;
   };
   imageUrl: string | null;
   ingredientsImageUrl: string | null;
@@ -179,7 +342,30 @@ export interface OpenFoodFactsProduct {
     url: string;
   };
   cached?: boolean;
+  cacheSource?: 'memory' | 'supabase' | 'live';
+  expiresAt?: string;
   fetchedAt: string;
+}
+
+export interface OffNutritionComparison {
+  metric: 'sugar' | 'sodium' | 'saturated_fat' | 'protein' | 'fibre';
+  labelValue: number | null;
+  offValue: number | null;
+  unit: string;
+  status: 'match' | 'differs' | 'label_only' | 'off_only_supplement';
+}
+
+export interface OffCrossCheckReport {
+  barcode: string;
+  checkedAt: string;
+  identityMatch: 'verified_barcode' | 'name_partial' | 'mismatch_warning' | 'no_label_comparison';
+  matchedAllergens: string[];
+  offOnlyAllergens: string[];
+  labelOnlyAllergens: string[];
+  sharedIngredients: string[];
+  offOnlyIngredients: string[];
+  nutritionComparisons: OffNutritionComparison[];
+  notes: string[];
 }
 
 export interface AiExplanation {
@@ -203,6 +389,7 @@ export interface ScanResult {
   extracted: ExtractedLabel;
   findings: Finding[];
   verdict: Verdict;
+  nutritionalBenefits?: NutritionalBenefitsReport;
   thumbUrl?: string;
   thumbUrls?: string[];
   photoCount?: number;
@@ -211,6 +398,7 @@ export interface ScanResult {
   engineLabel?: string;
   aiExplanations?: Partial<Record<LanguageCode, AiExplanation>>;
   openFoodFacts?: OpenFoodFactsProduct;
+  offCrossCheck?: OffCrossCheckReport;
   syncStatus?: SyncStatus;
   syncedAt?: string;
   syncAttempts?: number;

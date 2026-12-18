@@ -40,7 +40,8 @@
       "lowClarity": "पाठ स्पष्टता कम थी ({{confidence}}%), इसलिए अस्पष्ट भागों को सीधे जाँचें या अधिक स्पष्ट फ़ोटो दोबारा लें।",
       "avoidClosing": "जब तक आप असली पैकेजिंग की सीधे जाँच न कर लें, इस उत्पाद से बचना बेहतर है।",
       "cautionClosing": "अधूरी या अस्पष्ट जानकारी को सुरक्षित नहीं माना जा सकता—खाने से पहले असली पैकेट जाँचें।",
-      "safeClosing": "खाने से पहले कृपया असली पैकेट भी जाँच लें।"
+      "safeClosing": "खाने से पहले कृपया असली पैकेट भी जाँच लें।",
+      "nutrientConcern": "आपके सहेजे गए पोषण लक्ष्य या स्वास्थ्य पसंद के अनुसार {{nutrient}} ({{value}} / 100 g) पर ध्यान देने की आवश्यकता है।"
     }
   },
   "dashboard": {
@@ -80,7 +81,12 @@
   "auth": {
     "signInTitle": "FoodSafe AI में साइन इन करें",
     "registerTitle": "अपना खाता बनाएँ",
+    "resetTitle": "अपना पासवर्ड रीसेट करें",
+    "updatePasswordTitle": "नया पासवर्ड सेट करें",
     "subtitle": "अपनी एलर्जी प्रोफ़ाइल, भाषा पसंद और स्कैन इतिहास को इस डिवाइस पर व्यवस्थित रखें।",
+    "cloudSubtitle": "अपनी एलर्जी प्रोफ़ाइल, भाषा पसंद और स्कैन सारांश को सत्रों में सुरक्षित रूप से सहेजने के लिए साइन इन करें।",
+    "resetSubtitle": "अपने खाते का ईमेल पता दर्ज करें और हम आपको पासवर्ड रीसेट लिंक भेजेंगे।",
+    "updatePasswordSubtitle": "अपने FoodSafe AI खाते के लिए एक नया पासवर्ड चुनें।",
     "tabSignIn": "साइन इन",
     "tabRegister": "खाता बनाएँ",
     "nameLabel": "पूरा नाम",
@@ -88,9 +94,16 @@
     "emailLabel": "ईमेल पता",
     "emailPlaceholder": "you@example.com",
     "passwordLabel": "पासवर्ड",
+    "newPasswordLabel": "नया पासवर्ड",
+    "confirmPasswordLabel": "नए पासवर्ड की पुष्टि करें",
     "passwordPlaceholder": "कम से कम 6 अक्षर",
+    "forgotPasswordLink": "पासवर्ड भूल गए?",
+    "backToSignIn": "साइन इन पर वापस जाएँ",
     "submitSignIn": "साइन इन करें",
     "submitRegister": "खाता बनाएँ",
+    "submitReset": "रीसेट लिंक भेजें",
+    "submitUpdatePassword": "पासवर्ड अपडेट करें",
+    "submitting": "कृपया प्रतीक्षा करें...",
     "continueGuest": "बिना खाते के जारी रखें",
     "signedInAs": "{{name}} के रूप में साइन इन",
     "guestMode": "इस डिवाइस पर अतिथि प्रोफ़ाइल उपयोग में है",
@@ -99,12 +112,28 @@
     "accountSignedInToast": "वापसी पर स्वागत है, {{name}}!",
     "accountCreatedToast": "खाता बन गया! स्वागत है, {{name}}।",
     "accountSignedOutToast": "साइन आउट हो गया। डिवाइस प्रोफ़ाइल पर वापस आ गए हैं।",
+    "confirmEmailSent": "खाता बन गया! पुष्टिकरण लिंक के लिए {{email}} देखें, फिर साइन इन करें।",
+    "resendConfirmationButton": "पुष्टिकरण ईमेल फिर से भेजें",
+    "resendingConfirmation": "पुष्टिकरण भेजा जा रहा है...",
+    "resendConfirmationSent": "{{email}} पर पुष्टिकरण ईमेल भेज दिया गया है। कृपया अपना इनबॉक्स और स्पैम फ़ोल्डर देखें।",
+    "emailConfirmedToast": "ईमेल की पुष्टि हो गई! अब आप साइन इन हैं।",
+    "resetSentNotice": "यदि इस ईमेल के लिए कोई खाता है, तो पासवर्ड रीसेट लिंक भेज दिया गया है।",
+    "passwordUpdatedNotice": "आपका पासवर्ड अपडेट हो गया है।",
+    "offlineAuthNotice": "आप ऑफ़लाइन प्रतीत होते हैं। क्लाउड साइन-इन और पासवर्ड रीसेट के लिए इंटरनेट आवश्यक है, जबकि स्थानीय स्कैनिंग उपलब्ध है।",
+    "localDeviceFallbackNotice": "क्लाउड सिंक अभी कॉन्फ़िगर नहीं है। यहाँ बनाए गए खाते इस डिवाइस पर स्थानीय रूप से सहेजे जाते हैं।",
     "errors": {
       "auth_err_name": "कृपया अपना नाम दर्ज करें (कम से कम 2 अक्षर)।",
       "auth_err_email": "कृपया एक मान्य ईमेल पता दर्ज करें।",
       "auth_err_password": "कृपया कम से कम 6 अक्षरों वाला पासवर्ड चुनें।",
-      "auth_err_exists": "इस ईमेल से एक खाता इस डिवाइस पर पहले से मौजूद है। कृपया साइन इन करें।",
-      "auth_err_invalid_credentials": "ईमेल या पासवर्ड मेल नहीं खाया। कृपया पुनः प्रयास करें।"
+      "auth_err_password_mismatch": "पासवर्ड मेल नहीं खाते। कृपया दोनों बार एक ही पासवर्ड दर्ज करें।",
+      "auth_err_exists": "इस ईमेल से एक खाता पहले से मौजूद है। कृपया साइन इन करें।",
+      "auth_err_invalid_credentials": "ईमेल या पासवर्ड मेल नहीं खाया। कृपया पुनः प्रयास करें।",
+      "auth_err_email_unconfirmed": "साइन इन करने से पहले कृपया अपने ईमेल पते की पुष्टि करें।",
+      "auth_err_confirmation_link_invalid": "यह पुष्टिकरण लिंक अमान्य है या समाप्त हो गया है। नया लिंक पाने के लिए अपना ईमेल दर्ज करें।",
+      "auth_err_rate_limit": "अभी बहुत अधिक प्रयास हुए हैं। कृपया थोड़ी देर प्रतीक्षा करें।",
+      "auth_err_offline": "प्रमाणीकरण सर्वर तक पहुँच नहीं हो सकी। इंटरनेट जाँचें या स्थानीय मोड में जारी रखें।",
+      "auth_err_cloud_required": "क्लाउड प्रमाणीकरण अभी कॉन्फ़िगर नहीं है।",
+      "auth_err_generic": "प्रमाणीकरण पूरा नहीं हो सका। कृपया पुनः प्रयास करें।"
     }
   },
   "profile": {
@@ -138,7 +167,8 @@
     },
     "health": {
       "diabetes": { "label": "मधुमेह (Diabetes)", "desc": "प्रति 100 g कुल चीनी की निगरानी करें" },
-      "hypertension": { "label": "उच्च रक्तचाप", "desc": "प्रति 100 g नमक और सोडियम की निगरानी करें" }
+      "hypertension": { "label": "उच्च रक्तचाप", "desc": "प्रति 100 g नमक और सोडियम की निगरानी करें" },
+      "heart_disease": { "label": "हृदय स्वास्थ्य (Heart disease)", "desc": "संतृप्त वसा, ट्रांस/हाइड्रोजनीकृत वसा और कोलेस्ट्रॉल की निगरानी करें" }
     }
   },
   "scan": {
@@ -271,6 +301,34 @@
       "sodiumValue": "सोडियम ~{{value}} mg / 100 g",
       "sodiumMissing": "सोडियम दर्ज नहीं"
     },
+    "nutritionalBenefits": {
+      "badge": "पोषण लाभ",
+      "title": "मापे गए पोषण लाभ",
+      "subtitle": "इस लेबल के पोषण मानों से सीधे सत्यापित लाभकारी पोषक तत्व।",
+      "servingContext": "सर्विंग आकार: {{serving}}",
+      "per100gSuffix": "/ 100 g",
+      "missingDataLimitation": "इस पैक पर प्रोटीन, आहार फ़ाइबर, कैल्शियम, आयरन या पोटैशियम जैसे लाभकारी पोषक तत्वों की मात्रा दर्ज या पठनीय नहीं थी, इसलिए सकारात्मक पोषण लाभ सत्यापित नहीं किए जा सके।",
+      "lowClarityLimitation": "स्कैन स्पष्टता कम थी, इसलिए पोषण संख्याएँ अधूरी हो सकती हैं—कृपया पैक की पोषण तालिका स्वयं जाँचें।",
+      "tiers": {
+        "rich": "उल्लेखनीय स्रोत",
+        "source": "मापा गया स्रोत",
+        "present": "मौजूद"
+      },
+      "nutrientLabels": {
+        "protein": "प्रोटीन",
+        "fibre": "आहार फ़ाइबर",
+        "calcium": "कैल्शियम",
+        "iron": "आयरन",
+        "potassium": "पोटैशियम"
+      },
+      "roles": {
+        "protein": "ऊतक मरम्मत, मांसपेशियों के रखरखाव और तृप्ति में सहायक।",
+        "fibre": "स्वस्थ पाचन और भोजन के बाद स्थिर ऊर्जा में सहायक।",
+        "calcium": "सामान्य हड्डियों, दाँतों और मांसपेशियों के कार्य में सहायक।",
+        "iron": "रक्त में सामान्य ऑक्सीजन परिवहन और ऊर्जा चयापचय में सहायक।",
+        "potassium": "सामान्य तरल संतुलन, तंत्रिका संकेत और मांसपेशियों के कार्य में सहायक।"
+      }
+    },
     "packDetails": {
       "title": "पैक विवरण (MRP, निर्माण और शेल्फ लाइफ)",
       "mrpLabel": "MRP",
@@ -308,7 +366,26 @@
     "rawTextTitle": "स्कैन किया गया मूल लेबल टेक्स्ट",
     "rawTextSubtitle": "सीधे सत्यापन के लिए फ़ोटो से पढ़ा गया मूल टेक्स्ट।",
     "showRawText": "मूल टेक्स्ट दिखाएँ",
-    "hideRawText": "मूल टेक्स्ट छिपाएँ"
+    "hideRawText": "मूल टेक्स्ट छिपाएँ",
+    "responsibleLabel": "मुख्य कारण",
+    "evidenceLabel": "लेबल साक्ष्य",
+    "sourceLabel": "स्रोत",
+    "nonDiagnosticReminder": "यह आपकी पोषण प्राथमिकताओं पर आधारित केवल सूचनात्मक जाँच है—कोई चिकित्सीय निदान या सलाह नहीं।",
+    "classifications": {
+      "allergy_match": "बचें (AVOID) · एलर्जी मिलान",
+      "dietary_conflict": "सावधानी (CAUTION) · आहार प्राथमिकता टकराव",
+      "health_nutrition_concern": "स्वास्थ्य ध्यान · लेबल निगरानी टिप्पणी",
+      "insufficient_info": "अपर्याप्त जानकारी",
+      "no_conflict": "कोई टकराव नहीं मिला"
+    },
+    "evidenceSources": {
+      "declared_notice": "एलर्जन घोषणा बॉक्स",
+      "ingredient_list": "सामग्री सूची",
+      "may_contain_notice": "सावधानी 'may contain' सूचना",
+      "nutrition_table": "पोषण तथ्य तालिका",
+      "custom_rule": "आपका कस्टम प्रोफ़ाइल नियम",
+      "missing_data": "अनुपलब्ध या अपठनीय लेबल डेटा"
+    }
   },
   "history": {
     "title": "स्कैन इतिहास",
@@ -406,7 +483,33 @@
     "unreadable_fields_title": "अस्पष्ट भाग: {{fields}}",
     "unreadable_fields_detail": "दिए गए फ़ोटो में ये हिस्से साफ नहीं दिखे। कृपया पैकेजिंग को सीधे देखें।",
     "not_guarantee_title": "सहायक मार्गदर्शन, गारंटी नहीं",
-    "not_guarantee_detail": "निष्कर्ष केवल फ़ोटो से पढ़े गए टेक्स्ट पर आधारित हैं। खाने से पहले हमेशा पैकेट जाँचें।"
+    "not_guarantee_detail": "निष्कर्ष केवल फ़ोटो से पढ़े गए टेक्स्ट पर आधारित हैं। खाने से पहले हमेशा पैकेट जाँचें।",
+    "ext_allergy_confirmed_title": "एलर्जी मिलान ({{allergy}}): {{items}}",
+    "ext_allergy_confirmed_detail": "\"{{items}}\" मिला है, जो आपकी सहेजी गई {{allergy}} एलर्जी प्रोफ़ाइल से मेल खाता है। इस उत्पाद से बचें।",
+    "ext_allergy_precautionary_title": "सावधानी सूचना ({{allergy}}): {{notice}}",
+    "ext_allergy_precautionary_detail": "पैकेजिंग में {{allergy}} से जुड़े संभावित अंशों (\"{{notice}}\") का उल्लेख है। खाने से पहले निर्माता से पुष्टि करें।",
+    "ext_diet_conflict_title": "आहार प्राथमिकता ({{diet}}): {{items}}",
+    "ext_diet_conflict_detail": "सूचीबद्ध सामग्री \"{{items}}\" आपकी {{diet}} प्राथमिकता से टकराती है।",
+    "missing_nutrient_title": "अपर्याप्त जानकारी: {{nutrient}} अनुपलब्ध ({{rule}})",
+    "missing_nutrient_detail": "आपकी \"{{rule}}\" जाँच के लिए प्रति 100 g {{nutrient}} मान नहीं मिला। अनुपलब्ध डेटा का अर्थ उपयुक्त होना नहीं है—पैकेट की पोषण तालिका देखें।",
+    "nutrition_goal_exceeded_title": "पोषण लक्ष्य ({{nutrient}}): {{value}} {{unit}} / 100 g",
+    "nutrition_goal_exceeded_detail": "लेबल {{value}} {{unit}}/100 g दिखाता है जबकि आपकी प्राथमिकता {{operator}} {{threshold}} {{unit}}/100 g है।",
+    "health_trans_fat_title": "हृदय ध्यान: हाइड्रोजनीकृत या ट्रांस-फ़ैट स्रोत ({{items}})",
+    "health_trans_fat_detail": "सामग्री \"{{items}}\" आपकी हृदय स्वास्थ्य निगरानी प्राथमिकता से संबंधित संतृप्त या ट्रांस वसा दे सकती है।",
+    "health_sat_fat_high_title": "संतृप्त वसा विषय: {{value}} g / 100 g",
+    "health_sat_fat_high_detail": "संतृप्त वसा ({{value}} g/100 g) आपकी हृदय स्वास्थ्य निगरानी सीमा 5 g/100 g से अधिक है।",
+    "health_cholesterol_high_title": "कोलेस्ट्रॉल विषय: {{value}} mg / 100 g",
+    "health_cholesterol_high_detail": "कोलेस्ट्रॉल ({{value}} mg/100 g) आपकी कोलेस्ट्रॉल निगरानी सीमा 20 mg/100 g से अधिक है।",
+    "custom_avoid_match_title": "{{name}}: वर्जित सामग्री मिली ({{items}})",
+    "custom_avoid_match_detail": "आपके कस्टम नियम \"{{name}}\" ने \"{{items}}\" से बचने के लिए चिह्नित किया है।",
+    "custom_may_contain_match_title": "{{name}}: संभावित अंश सूचना ({{notice}})",
+    "custom_may_contain_match_detail": "पैकेजिंग में आपके कस्टम नियम \"{{name}}\" से मेल खाने वाले संभावित अंश (\"{{notice}}\") का उल्लेख है।",
+    "custom_nutrient_match_title": "{{name}}: {{nutrient}} मान {{value}} {{unit}} / 100 g",
+    "custom_nutrient_match_detail": "आपका कस्टम नियम \"{{name}}\" {{nutrient}} ({{operator}} {{threshold}} {{unit}}/100 g) जाँचता है; लेबल {{value}} {{unit}}/100 g दिखाता है।",
+    "custom_preferred_match_title": "{{name}}: पसंदीदा सामग्री मौजूद है ({{items}})",
+    "custom_preferred_match_detail": "आपके नियम \"{{name}}\" से पसंदीदा सामग्री \"{{items}}\" मिली (यह सुरक्षा चेतावनियों को रद्द नहीं करती)।",
+    "no_detected_conflict_title": "उपलब्ध जानकारी के आधार पर कोई टकराव नहीं मिला",
+    "no_detected_conflict_detail": "इस लेबल के पठनीय भागों में आपकी एलर्जी, आहार, स्वास्थ्य ध्यान या कस्टम नियमों से कोई टकराव नहीं पाया गया।"
   },
   "ambiguous": {
     "lecithin": "Lecithin अक्सर सोया से बनता है, हालांकि सूरजमुखी या रेपसीड स्रोत भी होते हैं। यहाँ पौधे का स्रोत नहीं लिखा है।",
@@ -512,7 +615,8 @@
     "syncConsentDisabled": "केवल-स्थानीय संग्रहण (ऑटो-सिंक बंद)",
     "pausedWithQueue": "{{count}} स्कैन सारांश स्थानीय कतार में हैं — ऑनलाइन मोड बहाल होने तक सिंक रुका है।",
     "pausedNoQueue": "ऑटो-सिंक प्राथमिकता सहेजी गई है और स्थानीय या ऑफ़लाइन मोड में रुकी है।",
-    "syncConflictNote": "{{count}} रिकॉर्ड के लिए सर्वर पर नया संस्करण मौजूद था; आपकी स्थानीय प्रति सुरक्षित रखी गई।"
+    "syncConflictNote": "{{count}} रिकॉर्ड के लिए सर्वर पर नया संस्करण मौजूद था; आपकी स्थानीय प्रति सुरक्षित रखी गई।",
+    "signInToSyncToast": "अपने सहेजे गए स्कैन को क्लाउड से सिंक करने के लिए साइन इन करें।"
   },
   "pwa": {
     "installButton": "ऐप इंस्टॉल करें",
@@ -634,19 +738,53 @@
     "title": "Open Food Facts बारकोड खोज (पूरक जानकारी)",
     "subtitle": "पैकेट स्कैन को बदले बिना बारकोड से सामुदायिक उत्पाद डेटा देखें।",
     "scanCardTitle": "उत्पाद बारकोड से खोजें (Open Food Facts)",
-    "scanCardSubtitle": "अपनी प्रोफ़ाइल के साथ सामुदायिक उत्पाद विवरण जाँचने के लिए 8–14 अंकों का EAN/UPC बारकोड दर्ज करें।",
+    "scanCardSubtitle": "अपनी प्रोफ़ाइल के साथ सामुदायिक उत्पाद विवरण जाँचने के लिए 8–14 अंकों का EAN/UPC बारकोड दर्ज या स्कैन करें।",
     "placeholder": "बारकोड दर्ज करें (उदा. 8901063092600)",
     "fetchButton": "बारकोड खोजें",
     "lookupAndCheck": "बारकोड जाँचें",
+    "scanWithCamera": "बारकोड स्कैन करें",
+    "scannerModalTitle": "उत्पाद बारकोड स्कैन करें",
+    "scannerModalHint": "पैकेट के EAN/UPC बारकोड पर कैमरा स्थिर रखें। अच्छी रोशनी में यह अपने-आप स्कैन हो जाएगा।",
+    "scannerStarting": "कैमरा शुरू हो रहा है...",
+    "cameraUnavailable": "इस ब्राउज़र में कैमरा बारकोड स्कैनिंग उपलब्ध नहीं है। कृपया बारकोड अंक मैन्युअल रूप से दर्ज करें।",
+    "cameraPermissionError": "कैमरे तक पहुँच नहीं हो सकी। कैमरा अनुमति दें या बारकोड अंक मैन्युअल रूप से दर्ज करें।",
     "loading": "खोजा जा रहा है...",
     "offlineNote": "बारकोड खोज के लिए इंटरनेट कनेक्शन आवश्यक है।",
     "lookupFailed": "Open Food Facts रिकॉर्ड लोड नहीं हो सका।",
+    "notFoundAutoFallback": "Open Food Facts में यह बारकोड नहीं मिला—इसके बजाय OCR से आपकी लेबल फ़ोटो पढ़ी जा रही हैं।",
+    "errorAutoFallback": "Open Food Facts अभी उपलब्ध नहीं था—इसके बजाय OCR से आपकी लेबल फ़ोटो पढ़ी जा रही हैं।",
+    "notFoundScanLabelHint": "इस बारकोड के लिए कोई Open Food Facts रिकॉर्ड नहीं मिला। कृपया ऊपर सामग्री और पोषण लेबल की फ़ोटो लें या अपलोड करें।",
     "unnamed": "उत्पाद रिकॉर्ड",
     "viewRecord": "Open Food Facts पृष्ठ",
+    "categoriesLabel": "श्रेणियाँ:",
     "ingredientsLabel": "सूचीबद्ध सामग्री:",
     "allergensLabel": "एलर्जी टैग:",
     "additivesLabel": "योजक (Additives):",
     "nutritionLabel": "पोषण (100 ग्राम):",
+    "crossCheckTitle": "स्कैन किए गए लेबल से मिलान जाँच",
+    "offOnlyAllergensLabel": "Open Food Facts में अतिरिक्त एलर्जी/ट्रेस टैग:",
+    "labelOnlyAllergensLabel": "आपके लेबल पर मिले एलर्जी शब्द जो Open Food Facts में नहीं हैं:",
+    "verifyPhysicalPackPrompt": "यह रिपोर्ट केवल सामुदायिक बारकोड डेटा पर आधारित है—समाप्ति तिथि और पैकेट विवरण की पुष्टि के लिए असली लेबल की फ़ोटो स्कैन करें।",
+    "scanPackLabelCta": "पैक लेबल स्कैन करें",
+    "identity": {
+      "verified_barcode": "सत्यापित बारकोड मिलान",
+      "name_partial": "आंशिक उत्पाद मिलान",
+      "mismatch_warning": "उत्पाद मिलान जाँचें",
+      "no_label_comparison": "केवल बारकोड रिकॉर्ड"
+    },
+    "metrics": {
+      "sugar": "चीनी",
+      "sodium": "सोडियम",
+      "saturated_fat": "संतृप्त वसा",
+      "protein": "प्रोटीन",
+      "fibre": "आहार फ़ाइबर"
+    },
+    "compStatus": {
+      "match": "मेल खाता है",
+      "differs": "भिन्न है (लेबल मुख्य रखा गया)",
+      "label_only": "केवल लेबल पर",
+      "off_only_supplement": "Open Food Facts पूरक"
+    },
     "attributionNotice": "इसमें Open Food Facts का पूरक डेटा शामिल है, जो Open Database License (ODbL) के अंतर्गत उपलब्ध है; चित्र CC-BY-SA के अंतर्गत हैं। हमेशा असली पैकेट जाँचें।"
   },
   "compare": {
@@ -687,5 +825,138 @@
     "ingredientsDiffTitle": "सामग्री समानता और अंतर",
     "sharedIngredientsTitle": "साझा ({{count}})",
     "onlyInTitle": "केवल {{name}} में"
+  },
+  "profileBuilder": {
+    "categoryATitle": "एलर्जी",
+    "categoryASubtitle": "चयनित एलर्जन घोषित करने या रखने वाले उत्पादों को AVOID चिह्नित किया जाता है। दूध की एलर्जी को लैक्टोज़ असहिष्णुता से अलग रखा गया है।",
+    "categoryBTitle": "आहार प्राथमिकताएँ",
+    "categoryBSubtitle": "इन प्राथमिकताओं से टकराने वाले उत्पादों पर CAUTION चेतावनी दी जाती है।",
+    "categoryCTitle": "स्वास्थ्य ध्यान",
+    "categoryCSubtitle": "चीनी, सोडियम, संतृप्त वसा, ट्रांस वसा और कोलेस्ट्रॉल की निगरानी के लिए केवल सूचनात्मक नियम—चिकित्सीय निदान नहीं।",
+    "categoryDTitle": "पोषण लक्ष्य",
+    "categoryDSubtitle": "प्रति 100 g मुख्य पोषक तत्वों की निगरानी करें।",
+    "addCustomAllergy": "कस्टम एलर्जी जोड़ें",
+    "addCustomDiet": "कस्टम आहार जोड़ें",
+    "addCustomHealth": "कस्टम स्थिति जोड़ें",
+    "addCustomGoal": "कस्टम लक्ष्य जोड़ें",
+    "unifiedCustomTitle": "कस्टम प्राथमिकता या स्थिति",
+    "unifiedCustomSubtitle": "ऊपर दिए गए किसी भी अनुभाग में अपनी कस्टम एलर्जी, आहार प्राथमिकता या स्वास्थ्य ध्यान नियम जोड़ें।",
+    "addCustomUnified": "कस्टम जोड़ें",
+    "customEntriesHeading": "कस्टम प्रविष्टियाँ ({{count}})",
+    "customBadge": "कस्टम नियम",
+    "avoidLabel": "बचें",
+    "preferLabel": "पसंदीदा",
+    "nutrientsLabel": "पोषक तत्व",
+    "editEntry": "कस्टम प्रविष्टि संपादित करें",
+    "deleteEntry": "कस्टम प्रविष्टि हटाएँ",
+    "nonDiagnosticNotice": "स्वास्थ्य ध्यान नियम केवल जागरूकता के लिए लेबल पर पोषक तत्व और सामग्री देखने में मदद करते हैं—ये चिकित्सीय निदान या उपचार सलाह नहीं हैं।",
+    "classificationsGuideTitle": "स्कैन निष्कर्षों का वर्गीकरण कैसे होता है",
+    "classificationsGuideSubtitle": "हर स्कैन इन पाँच परिणामों को स्पष्ट रूप से अलग करता है और अनुपलब्ध डेटा को कभी सुरक्षित नहीं मानता।",
+    "operatorLabel": "तुलना नियम",
+    "operatorMax": "अधिकतम (max)",
+    "operatorMin": "न्यूनतम (min)",
+    "operatorMaxShort": "≤",
+    "operatorMinShort": "≥",
+    "thresholdLabel": "लक्ष्य मान",
+    "createCustomTitle": "कस्टम प्रोफ़ाइल नियम बनाएँ",
+    "editCustomTitle": "कस्टम प्रोफ़ाइल नियम संपादित करें",
+    "customBuilderSubtitle": "कस्टम एलर्जी, आहार प्राथमिकता या स्वास्थ्य ध्यान नियम को नाम से सहेजें और चुनें कि इसे किस अनुभाग में जोड़ना है।",
+    "entryNameLabel": "प्रविष्टि का नाम",
+    "entryNamePlaceholder": "उदा. तिल एलर्जी, जैन आहार, या उच्च कोलेस्ट्रॉल",
+    "entryCategoryLabel": "अनुभाग चुनें",
+    "categories": {
+      "allergy": "एलर्जी",
+      "diet": "आहार प्राथमिकता",
+      "health_condition": "स्वास्थ्य ध्यान",
+      "nutrition_goal": "स्वास्थ्य ध्यान (पुराना)"
+    },
+    "avoidIngredientsLabel": "बचने वाली सामग्री (वैकल्पिक)",
+    "avoidIngredientsPlaceholder": "उदा. sesame, tahini, gingelly oil",
+    "commaSeparatedHint": "कई शब्दों को अल्पविराम (,) या नई पंक्ति से अलग करें।",
+    "preferredIngredientsLabel": "पसंदीदा सामग्री (वैकल्पिक)",
+    "preferredIngredientsPlaceholder": "उदा. whole wheat, oats, olive oil",
+    "nutrientsToMonitorLabel": "निगरानी के लिए पोषक तत्व (वैकल्पिक, प्रति 100 g)",
+    "addNutrientRule": "नियम जोड़ें",
+    "removeRule": "हटाएँ",
+    "notesLabel": "व्यक्तिगत नोट (वैकल्पिक)",
+    "notesPlaceholder": "अपने लिए निजी रिमाइंडर (बाहरी AI को कभी नहीं भेजा जाता)।",
+    "notesPrivateHint": "केवल आपकी प्रोफ़ाइल में निजी रूप से सहेजा जाता है; किसी भी AI अनुरोध से पहले हटाया जाता है।",
+    "cancel": "रद्द करें",
+    "saveNewEntry": "कस्टम नियम सहेजें",
+    "saveEntryChanges": "कस्टम नियम अपडेट करें",
+    "invalidThresholdError": "कृपया पोषण लक्ष्य के लिए मान्य गैर-ऋणात्मक संख्या दर्ज करें।",
+    "nameRequiredError": "कृपया इस कस्टम नियम के लिए एक नाम दर्ज करें।",
+    "nameOnlyHint": "आप केवल नाम लिखकर सहेज सकते हैं—तिल (Sesame), अंडा, शेलफ़िश, जैन या उच्च कोलेस्ट्रॉल जैसे नियम अपने-आप पहचाने जाते हैं।",
+    "duplicateEntryError": "इस श्रेणी में इस नाम की प्रविष्टि पहले से मौजूद है।",
+    "ruleContentRequiredError": "कम से कम एक बचने वाली सामग्री, पसंदीदा सामग्री या पोषण नियम जोड़ें।",
+    "goalsCountBadge_one": "{{count}} पोषण लक्ष्य",
+    "goalsCountBadge_other": "{{count}} पोषण लक्ष्य",
+    "goalsSummaryLabel": "पोषण लक्ष्य",
+    "customSummaryLabel": "कस्टम नियम",
+    "allergies": {
+      "peanuts": "मूँगफली",
+      "tree_nuts": "ट्री नट्स (बादाम/काजू आदि)",
+      "milk": "दूध (डेयरी)",
+      "lactose": "लैक्टोज़",
+      "soy": "सोया",
+      "eggs": "अंडा",
+      "gluten": "ग्लूटेन",
+      "wheat": "गेहूँ",
+      "shellfish": "शेलफ़िश",
+      "sesame": "तिल"
+    },
+    "allergyDescs": {
+      "peanuts": "Groundnut और arachis oil शामिल",
+      "tree_nuts": "Almond, cashew, walnut, pistachio, hazelnut, pecan",
+      "milk": "Casein, whey, butter, ghee, lactose शामिल",
+      "lactose": "Milk sugar, whey, skimmed milk powder, dairy solids",
+      "soy": "Soya, tofu, tempeh, soy lecithin शामिल",
+      "eggs": "Egg white, albumin, ovalbumin, lysozyme, mayonnaise",
+      "gluten": "Wheat, maida, barley, malt, rye, oats",
+      "wheat": "Wheat flour, maida, atta, semolina, suji, durum",
+      "shellfish": "Shrimp, prawn, crab, lobster, oyster, squid",
+      "sesame": "Sesame seed, til, tahini, gingelly oil"
+    },
+    "diets": {
+      "vegetarian": "शाकाहारी (Vegetarian)",
+      "vegan": "वीगन (Vegan)",
+      "eggetarian": "अंडा-शाकाहारी (Eggetarian)",
+      "jain": "जैन आहार (Jain)",
+      "gluten-free": "ग्लूटेन-मुक्त",
+      "lactose-free": "लैक्टोज़-मुक्त",
+      "low-carb": "लो-कार्ब (Low-carb)",
+      "no-added-sugar": "बिना अतिरिक्त चीनी (No added sugar)"
+    },
+    "dietDescs": {
+      "vegetarian": "मांस, पोल्ट्री, मछली, समुद्री भोजन और पशु जिलेटिन से बचें",
+      "vegan": "डेयरी, अंडा, शहद, जिलेटिन और मांस की पहचान करें",
+      "eggetarian": "अंडा और डेयरी की अनुमति; मांस, मछली और जिलेटिन से बचें",
+      "jain": "प्याज, लहसुन, आलू, जड़ वाली सब्जियाँ और मांसाहार से बचें",
+      "gluten-free": "गेहूँ, जौ, राई और माल्ट से बचें",
+      "lactose-free": "दूध से बनी सामग्री पर ध्यान दें",
+      "low-carb": "रिफ़ाइंड आटा, स्टार्च, maltodextrin और चीनी चिह्नित करें",
+      "no-added-sugar": "अतिरिक्त चीनी, glucose syrup, गुड़ और invert syrup चिह्नित करें"
+    },
+    "health": {
+      "diabetes": "मधुमेह (Diabetes)",
+      "hypertension": "उच्च रक्तचाप",
+      "heart_disease": "हृदय रोग ध्यान",
+      "high_cholesterol": "उच्च कोलेस्ट्रॉल"
+    },
+    "healthDescs": {
+      "diabetes": "प्रति 100 g कुल चीनी की निगरानी करें",
+      "hypertension": "प्रति 100 g नमक और सोडियम की निगरानी करें",
+      "heart_disease": "संतृप्त वसा और हाइड्रोजनीकृत/ट्रांस वसा स्रोतों की निगरानी करें",
+      "high_cholesterol": "प्रति 100 g आहार कोलेस्ट्रॉल की निगरानी करें"
+    },
+    "nutrients": {
+      "sugar": { "label": "चीनी", "desc": "कुल चीनी की निगरानी करें (g / 100 g)" },
+      "sodium": { "label": "सोडियम", "desc": "सोडियम की निगरानी करें (mg / 100 g)" },
+      "saturated_fat": { "label": "संतृप्त वसा", "desc": "संतृप्त वसा की निगरानी करें (g / 100 g)" },
+      "cholesterol": { "label": "कोलेस्ट्रॉल", "desc": "कोलेस्ट्रॉल की निगरानी करें (mg / 100 g)" },
+      "calories": { "label": "कैलोरी", "desc": "ऊर्जा की निगरानी करें (kcal / 100 g)" },
+      "protein": { "label": "प्रोटीन", "desc": "न्यूनतम प्रोटीन की निगरानी करें (g / 100 g)" },
+      "fibre": { "label": "फ़ाइबर", "desc": "न्यूनतम आहार फ़ाइबर की निगरानी करें (g / 100 g)" }
+    }
   }
 }

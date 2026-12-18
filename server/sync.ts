@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import type { SupabaseClient } from '@supabase/supabase-js';
 
 export interface SyncedScanRecord {
   id: string;
@@ -7,7 +8,7 @@ export interface SyncedScanRecord {
   createdAt: string;
   updatedAt: string;
   productName: string;
-  source: 'gemini' | 'ocr' | 'sample';
+  source: 'gemini' | 'ocr' | 'sample' | 'openfoodfacts';
   ocrConfidence?: number;
   verdict: 'safe' | 'caution' | 'danger';
   correctedManually?: boolean;
@@ -23,9 +24,19 @@ export interface SyncedScanRecord {
     };
     sugarPer100g?: number;
     sodiumMgPer100g?: number;
+    saturatedFatPer100g?: number;
+    cholesterolMgPer100g?: number;
+    caloriesKcalPer100g?: number;
+    proteinPer100g?: number;
+    fibrePer100g?: number;
+    calciumMgPer100g?: number;
+    ironMgPer100g?: number;
+    potassiumMgPer100g?: number;
+    servingSizeText?: string;
     analysisCompleteness?: string;
   };
   findingsCount: number;
+  aiExplanations?: Record<string, unknown>;
   syncedAt: string;
 }
 
@@ -112,7 +123,10 @@ export function validateSyncPushRequest(body: unknown): {
         : 'Scanned product';
     const createdAt = typeof r.createdAt === 'string' ? r.createdAt : new Date().toISOString();
     const updatedAt = typeof r.updatedAt === 'string' ? r.updatedAt : createdAt;
-    const source = r.source === 'gemini' || r.source === 'sample' ? r.source : 'ocr';
+    const source =
+      r.source === 'gemini' || r.source === 'sample' || r.source === 'openfoodfacts'
+        ? r.source
+        : 'ocr';
 
     const ext = (r.extracted && typeof r.extracted === 'object' ? r.extracted : {}) as Record<string, unknown>;
     const toStrArr = (v: unknown, max: number) =>
@@ -153,9 +167,21 @@ export function validateSyncPushRequest(body: unknown): {
         },
         sugarPer100g: typeof ext.sugarPer100g === 'number' && Number.isFinite(ext.sugarPer100g) ? ext.sugarPer100g : undefined,
         sodiumMgPer100g: typeof ext.sodiumMgPer100g === 'number' && Number.isFinite(ext.sodiumMgPer100g) ? ext.sodiumMgPer100g : undefined,
+        saturatedFatPer100g: typeof ext.saturatedFatPer100g === 'number' && Number.isFinite(ext.saturatedFatPer100g) ? ext.saturatedFatPer100g : undefined,
+        cholesterolMgPer100g: typeof ext.cholesterolMgPer100g === 'number' && Number.isFinite(ext.cholesterolMgPer100g) ? ext.cholesterolMgPer100g : undefined,
+        caloriesKcalPer100g: typeof ext.caloriesKcalPer100g === 'number' && Number.isFinite(ext.caloriesKcalPer100g) ? ext.caloriesKcalPer100g : undefined,
+        proteinPer100g: typeof ext.proteinPer100g === 'number' && Number.isFinite(ext.proteinPer100g) ? ext.proteinPer100g : undefined,
+        fibrePer100g: typeof ext.fibrePer100g === 'number' && Number.isFinite(ext.fibrePer100g) ? ext.fibrePer100g : undefined,
+        calciumMgPer100g: typeof ext.calciumMgPer100g === 'number' && Number.isFinite(ext.calciumMgPer100g) ? ext.calciumMgPer100g : undefined,
+        ironMgPer100g: typeof ext.ironMgPer100g === 'number' && Number.isFinite(ext.ironMgPer100g) ? ext.ironMgPer100g : undefined,
+        potassiumMgPer100g: typeof ext.potassiumMgPer100g === 'number' && Number.isFinite(ext.potassiumMgPer100g) ? ext.potassiumMgPer100g : undefined,
+        servingSizeText: typeof ext.servingSizeText === 'string' && ext.servingSizeText.trim() ? ext.servingSizeText.trim().slice(0, 60) : undefined,
         analysisCompleteness: typeof ext.analysisCompleteness === 'string' ? ext.analysisCompleteness : undefined,
       },
       findingsCount: typeof r.findingsCount === 'number' && Number.isFinite(r.findingsCount) ? r.findingsCount : 0,
+      ...(r.aiExplanations && typeof r.aiExplanations === 'object' && !Array.isArray(r.aiExplanations)
+        ? { aiExplanations: r.aiExplanations as Record<string, unknown> }
+        : {}),
     });
   }
 
@@ -223,4 +249,170 @@ export function listSyncedScans(ownerId: string, storePath: string = getDefaultS
   return readAllSyncedRecords(storePath)
     .filter((r) => r.ownerId === validOwner)
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
+interface SupabaseScanRow {
+  id: string;
+  user_id: string;
+  product_name: string;
+  source: SyncedScanRecord['source'];
+  ocr_confidence: number | null;
+  verdict: SyncedScanRecord['verdict'];
+  corrected_manually: boolean;
+  extracted: SyncedScanRecord['extracted'];
+  findings_count: number;
+  ai_explanations?: Record<string, unknown> | null;
+  client_created_at: string;
+  client_updated_at: string;
+  synced_at: string;
+}
+
+export async function listSyncedScansFromSupabase(
+  client: SupabaseClient,
+  userId: string
+): Promise<SyncedScanRecord[]> {
+  const { data, error } = await client
+    .from('scan_records')
+    .select(
+      'id, user_id, product_name, source, ocr_confidence, verdict, corrected_manually, extracted, findings_count, ai_explanations, client_created_at, client_updated_at, synced_at'
+    )
+    .eq('user_id', userId)
+    .order('client_created_at', { ascending: false })
+    .limit(100);
+
+  if (error) {
+    throw new SyncServiceError(502, 'SUPABASE_READ_FAILED', 'Could not read scan history from cloud database.');
+  }
+
+  return ((data ?? []) as SupabaseScanRow[]).map((row) => ({
+    id: row.id,
+    ownerId: row.user_id,
+    createdAt: row.client_created_at,
+    updatedAt: row.client_updated_at,
+    productName: row.product_name,
+    source: row.source,
+    ocrConfidence: row.ocr_confidence ?? undefined,
+    verdict: row.verdict,
+    correctedManually: row.corrected_manually,
+    extracted: row.extracted,
+    findingsCount: row.findings_count,
+    ...(row.ai_explanations && Object.keys(row.ai_explanations).length > 0
+      ? { aiExplanations: row.ai_explanations }
+      : {}),
+    syncedAt: row.synced_at,
+  }));
+}
+
+export async function upsertSyncedScansToSupabase(
+  client: SupabaseClient,
+  userId: string,
+  incoming: Omit<SyncedScanRecord, 'syncedAt'>[]
+): Promise<{
+  acceptedIds: string[];
+  skippedDuplicateIds: string[];
+  conflicts: Array<{ id: string; reason: string; serverUpdatedAt: string }>;
+  syncedAt: string;
+}> {
+  const ids = incoming.map((r) => r.id);
+  const { data: existingRows, error: fetchError } = await client
+    .from('scan_records')
+    .select('id, client_created_at, client_updated_at')
+    .eq('user_id', userId)
+    .in('id', ids);
+
+  if (fetchError) {
+    throw new SyncServiceError(502, 'SUPABASE_READ_FAILED', 'Could not check existing cloud scan records.');
+  }
+
+  const existingById = new Map<string, { client_created_at: string; client_updated_at: string }>();
+  for (const row of (existingRows ?? []) as Array<{
+    id: string;
+    client_created_at: string;
+    client_updated_at: string;
+  }>) {
+    existingById.set(row.id, row);
+  }
+
+  const syncedAt = new Date().toISOString();
+  const acceptedIds: string[] = [];
+  const skippedDuplicateIds: string[] = [];
+  const conflicts: Array<{ id: string; reason: string; serverUpdatedAt: string }> = [];
+  const toUpsert: SupabaseScanRow[] = [];
+
+  for (const rec of incoming) {
+    const existing = existingById.get(rec.id);
+    if (existing) {
+      const existingTs = Date.parse(existing.client_updated_at || existing.client_created_at) || 0;
+      const incomingTs = Date.parse(rec.updatedAt || rec.createdAt) || 0;
+
+      if (existingTs === incomingTs) {
+        skippedDuplicateIds.push(rec.id);
+        continue;
+      }
+
+      if (existingTs > incomingTs) {
+        conflicts.push({
+          id: rec.id,
+          reason: 'server_newer',
+          serverUpdatedAt: existing.client_updated_at,
+        });
+        continue;
+      }
+    }
+
+    acceptedIds.push(rec.id);
+    toUpsert.push({
+      id: rec.id,
+      user_id: userId,
+      product_name: rec.productName,
+      source: rec.source,
+      ocr_confidence: rec.ocrConfidence ?? null,
+      verdict: rec.verdict,
+      corrected_manually: Boolean(rec.correctedManually),
+      extracted: rec.extracted,
+      findings_count: rec.findingsCount,
+      ai_explanations: rec.aiExplanations ?? {},
+      client_created_at: rec.createdAt,
+      client_updated_at: rec.updatedAt,
+      synced_at: syncedAt,
+    });
+  }
+
+  if (toUpsert.length > 0) {
+    const { error: upsertError } = await client
+      .from('scan_records')
+      .upsert(toUpsert, { onConflict: 'user_id,id' });
+
+    if (upsertError) {
+      throw new SyncServiceError(502, 'SUPABASE_WRITE_FAILED', 'Could not save scan records to cloud database.');
+    }
+  }
+
+  return { acceptedIds, skippedDuplicateIds, conflicts, syncedAt };
+}
+
+export async function deleteSyncedScanFromSupabase(
+  client: SupabaseClient,
+  userId: string,
+  scanId?: string
+): Promise<void> {
+  if (scanId) {
+    if (!SAFE_ID_RE.test(scanId.trim())) {
+      throw new SyncServiceError(400, 'INVALID_RECORD_ID', 'Invalid scan record identifier.');
+    }
+    const { error } = await client
+      .from('scan_records')
+      .delete()
+      .eq('user_id', userId)
+      .eq('id', scanId.trim());
+    if (error) {
+      throw new SyncServiceError(502, 'SUPABASE_DELETE_FAILED', 'Could not delete scan record from cloud database.');
+    }
+    return;
+  }
+
+  const { error } = await client.from('scan_records').delete().eq('user_id', userId);
+  if (error) {
+    throw new SyncServiceError(502, 'SUPABASE_DELETE_FAILED', 'Could not clear scan history from cloud database.');
+  }
 }

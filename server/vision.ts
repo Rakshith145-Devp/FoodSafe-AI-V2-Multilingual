@@ -22,6 +22,16 @@ export interface VisionExtractionResult {
   sugarPer100g: number | null;
   sodiumMgPer100g: number | null;
   saltGPer100g: number | null;
+  saturatedFatPer100g: number | null;
+  cholesterolMgPer100g: number | null;
+  caloriesKcalPer100g: number | null;
+  proteinPer100g: number | null;
+  fibrePer100g: number | null;
+  calciumMgPer100g: number | null;
+  ironMgPer100g: number | null;
+  potassiumMgPer100g: number | null;
+  servingSizeText: string | null;
+  detectedBarcode: string | null;
   confidence: number;
   unreadableFields: string[];
   notes: string[];
@@ -64,8 +74,9 @@ const EXTRACTION_PROMPT = [
   '5. Extract declaredContains from explicit "Contains:" / allergen statements, and mayContain from "May contain" / "Made in a facility" / "Traces" statements.',
   '6. Extract additives and E-numbers (e.g. code "E322", name "E322 Soya Lecithin" or "Sodium Benzoate").',
   '7. Carefully distinguish Manufacturing Date (MFG/MFD), Packed On (PKD), and Batch/Lot numbers from Use By, Expiry Date (EXP), and Best Before (BB). NEVER return a manufacturing, packing, or batch date in expiryText or expiryIso. Extract expiryText verbatim including its label if legible (e.g. "Use By November 2027"). Set expiryIso to YYYY-MM-DD when a day is printed, or YYYY-MM when ONLY month and year are printed (NEVER invent day 01). Set both to null if no expiry/use-by/best-before date is legible.',
-  '8. Extract sugarPer100g (grams per 100g/100ml), sodiumMgPer100g (mg per 100g/100ml), and saltGPer100g (grams of salt per 100g/100ml) when clearly readable; otherwise null.',
-  '9. Report confidence honestly from 0 to 100 reflecting overall legibility and completeness of the label photos.',
+  '8. Extract sugarPer100g (g), sodiumMgPer100g (mg), saltGPer100g (g), saturatedFatPer100g (g), cholesterolMgPer100g (mg), caloriesKcalPer100g (kcal), proteinPer100g (g), fibrePer100g (g), calciumMgPer100g (mg), ironMgPer100g (mg), and potassiumMgPer100g (mg) per 100g/100ml, plus servingSizeText (exact printed serving size like "30 g" or "250 ml") when clearly readable; otherwise null.',
+  '9. If an EAN-8, UPC-A, or EAN-13 product barcode number (8-13 digits under barcode bars—never an FSSAI license or batch number) is clearly legible, return digits only in detectedBarcode; otherwise null.',
+  '10. Report confidence honestly from 0 to 100 reflecting overall legibility and completeness of the label photos.',
 ].join('\n');
 
 const VISION_INTERACTION_SCHEMA = {
@@ -126,6 +137,46 @@ const VISION_INTERACTION_SCHEMA = {
       type: ['number', 'null'],
       description: 'Salt in grams per 100g or 100ml, or null if not stated/unreadable.',
     },
+    saturatedFatPer100g: {
+      type: ['number', 'null'],
+      description: 'Saturated fat in grams per 100g or 100ml, or null if not stated/unreadable.',
+    },
+    cholesterolMgPer100g: {
+      type: ['number', 'null'],
+      description: 'Cholesterol in mg per 100g or 100ml, or null if not stated/unreadable.',
+    },
+    caloriesKcalPer100g: {
+      type: ['number', 'null'],
+      description: 'Energy/calories in kcal per 100g or 100ml, or null if not stated/unreadable.',
+    },
+    proteinPer100g: {
+      type: ['number', 'null'],
+      description: 'Protein in grams per 100g or 100ml, or null if not stated/unreadable.',
+    },
+    fibrePer100g: {
+      type: ['number', 'null'],
+      description: 'Dietary fibre/fiber in grams per 100g or 100ml, or null if not stated/unreadable.',
+    },
+    calciumMgPer100g: {
+      type: ['number', 'null'],
+      description: 'Calcium in mg per 100g or 100ml, or null if not stated/unreadable.',
+    },
+    ironMgPer100g: {
+      type: ['number', 'null'],
+      description: 'Iron in mg per 100g or 100ml, or null if not stated/unreadable.',
+    },
+    potassiumMgPer100g: {
+      type: ['number', 'null'],
+      description: 'Potassium in mg per 100g or 100ml, or null if not stated/unreadable.',
+    },
+    servingSizeText: {
+      type: ['string', 'null'],
+      description: 'Printed serving size text (e.g. "30 g", "1 cup (240 ml)"), or null if not stated.',
+    },
+    detectedBarcode: {
+      type: ['string', 'null'],
+      description: 'Digits-only EAN/UPC barcode number if clearly readable under a barcode, otherwise null.',
+    },
     confidence: {
       type: 'number',
       description: 'Overall extraction confidence percentage as an integer from 0 to 100 (e.g. 92 for sharp text, not 0-1).',
@@ -174,6 +225,16 @@ const VISION_GENERATE_CONTENT_SCHEMA = {
     sugarPer100g: { type: Type.NUMBER, nullable: true },
     sodiumMgPer100g: { type: Type.NUMBER, nullable: true },
     saltGPer100g: { type: Type.NUMBER, nullable: true },
+    saturatedFatPer100g: { type: Type.NUMBER, nullable: true },
+    cholesterolMgPer100g: { type: Type.NUMBER, nullable: true },
+    caloriesKcalPer100g: { type: Type.NUMBER, nullable: true },
+    proteinPer100g: { type: Type.NUMBER, nullable: true },
+    fibrePer100g: { type: Type.NUMBER, nullable: true },
+    calciumMgPer100g: { type: Type.NUMBER, nullable: true },
+    ironMgPer100g: { type: Type.NUMBER, nullable: true },
+    potassiumMgPer100g: { type: Type.NUMBER, nullable: true },
+    servingSizeText: { type: Type.STRING, nullable: true },
+    detectedBarcode: { type: Type.STRING, nullable: true },
     confidence: { type: Type.NUMBER },
     unreadableFields: { type: Type.ARRAY, items: { type: Type.STRING } },
     notes: { type: Type.ARRAY, items: { type: Type.STRING } },
@@ -288,6 +349,20 @@ export function normalizeVisionPayload(raw: unknown): VisionExtractionResult {
   const expiryIsoRaw = cleanNullableString(obj.expiryIso);
   const expiryIso = expiryIsoRaw && /^\d{4}-\d{2}(?:-\d{2})?$/.test(expiryIsoRaw) ? expiryIsoRaw : null;
 
+  const rawBarcode = cleanNullableString(obj.detectedBarcode)?.replace(/[\s-]/g, '') ?? null;
+  let detectedBarcode: string | null = null;
+  if (rawBarcode && /^\d{8,13}$/.test(rawBarcode) && [8, 12, 13].includes(rawBarcode.length)) {
+    const nums = rawBarcode.split('').map(Number);
+    const checkDigit = nums[nums.length - 1];
+    let sum = 0;
+    for (let i = nums.length - 2, pos = 0; i >= 0; i--, pos++) {
+      sum += nums[i] * (pos % 2 === 0 ? 3 : 1);
+    }
+    if ((10 - (sum % 10)) % 10 === checkDigit) {
+      detectedBarcode = rawBarcode;
+    }
+  }
+
   return {
     productName: cleanNullableString(obj.productName),
     rawText: rawTextTrimmed,
@@ -300,6 +375,16 @@ export function normalizeVisionPayload(raw: unknown): VisionExtractionResult {
     sugarPer100g: cleanNullableNumber(obj.sugarPer100g),
     sodiumMgPer100g: cleanNullableNumber(obj.sodiumMgPer100g),
     saltGPer100g: cleanNullableNumber(obj.saltGPer100g),
+    saturatedFatPer100g: cleanNullableNumber(obj.saturatedFatPer100g),
+    cholesterolMgPer100g: cleanNullableNumber(obj.cholesterolMgPer100g),
+    caloriesKcalPer100g: cleanNullableNumber(obj.caloriesKcalPer100g),
+    proteinPer100g: cleanNullableNumber(obj.proteinPer100g),
+    fibrePer100g: cleanNullableNumber(obj.fibrePer100g),
+    calciumMgPer100g: cleanNullableNumber(obj.calciumMgPer100g),
+    ironMgPer100g: cleanNullableNumber(obj.ironMgPer100g),
+    potassiumMgPer100g: cleanNullableNumber(obj.potassiumMgPer100g),
+    servingSizeText: cleanNullableString(obj.servingSizeText),
+    detectedBarcode,
     confidence,
     unreadableFields: cleanStringArray(obj.unreadableFields, 15),
     notes: cleanStringArray(obj.notes, 10),

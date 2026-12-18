@@ -10,13 +10,21 @@ import {
   preprocessForOcr,
   toThumb,
 } from '@/lib/imaging';
+import BarcodeScannerModal from '@/components/BarcodeScannerModal';
+import { detectBarcodeFromImages } from '@/lib/barcode';
 import { runOcr, countReadableChars } from '@/lib/ocr';
-import { buildSupplementaryScanFromOff, fetchOpenFoodFactsProduct } from '@/lib/openfoodfacts';
+import {
+  attachOpenFoodFactsCrossCheck,
+  buildSupplementaryScanFromOff,
+  fetchOpenFoodFactsProduct,
+  OpenFoodFactsClientError,
+} from '@/lib/openfoodfacts';
 import { extractWithGeminiVision, VisionApiError } from '@/lib/vision';
 import { createScanResult, createVisionScanResult, type OcrPhotoSegment } from '@/lib/analysis';
+import { hasAnyProfilePreferences } from '@/lib/profileBuilder';
 import { SAMPLES, type SampleLabel } from '@/data/samples';
 import { Card, SectionTitle, cn } from '@/lib/ui';
-import type { ConnectionMode, Profile, ScanResult } from '@/types';
+import type { ConnectionMode, OpenFoodFactsProduct, Profile, ScanResult } from '@/types';
 
 type Phase = 'idle' | 'ready' | 'processing' | 'lowquality' | 'done';
 type EngineMode = 'auto' | 'tesseract';
@@ -61,6 +69,7 @@ export default function ScanScreen({
   const [barcode, setBarcode] = useState('');
   const [offLoading, setOffLoading] = useState(false);
   const [offError, setOffError] = useState<string | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const camRef = useRef<HTMLInputElement>(null);
   const scanAbortRef = useRef<AbortController | null>(null);
@@ -73,7 +82,7 @@ export default function ScanScreen({
     };
   }, []);
 
-  const hasProfile = profile.allergies.length + profile.diets.length + profile.health.length > 0;
+  const hasProfile = hasAnyProfilePreferences(profile);
   const tips = t('scan.tips', { returnObjects: true }) as string[];
 
   const cancelScan = () => {
@@ -110,12 +119,56 @@ export default function ScanScreen({
     });
   };
 
+  const tryAutoAttachOff = async (
+    baseResult: ScanResult,
+    srcs: string[],
+    parentSignal: AbortSignal,
+    preloadedOff?: OpenFoodFactsProduct
+  ): Promise<ScanResult> => {
+    if (preloadedOff) {
+      return attachOpenFoodFactsCrossCheck(baseResult, preloadedOff);
+    }
+    if (!isOnline || localOnlyMode || connectionMode === 'offline-local') {
+      return baseResult;
+    }
+    try {
+      const candidate =
+        baseResult.extracted.detectedBarcode || (await detectBarcodeFromImages(srcs));
+      if (!candidate || parentSignal.aborted) return baseResult;
+
+      const lookupAbort = new AbortController();
+      const onParentAbort = () => lookupAbort.abort();
+      parentSignal.addEventListener('abort', onParentAbort, { once: true });
+      const timer = setTimeout(() => lookupAbort.abort(), 4500);
+      try {
+        const product = await fetchOpenFoodFactsProduct(candidate, lookupAbort.signal);
+        return attachOpenFoodFactsCrossCheck(
+          {
+            ...baseResult,
+            extracted: {
+              ...baseResult.extracted,
+              detectedBarcode: baseResult.extracted.detectedBarcode ?? candidate,
+            },
+          },
+          product
+        );
+      } finally {
+        clearTimeout(timer);
+        parentSignal.removeEventListener('abort', onParentAbort);
+      }
+    } catch {
+      // Graceful fallback: missing barcode in Open Food Facts or timeout never blocks OCR/Vision scan
+      return baseResult;
+    }
+  };
+
   const runTesseractBatch = async (
     srcs: string[],
     thumbUrls: string[],
     runId: number,
     signal: AbortSignal,
-    fallbackReason?: string
+    fallbackReason?: string,
+    preloadedOff?: OpenFoodFactsProduct
   ) => {
     const isCancelled = () => signal.aborted || scanRunIdRef.current !== runId;
     if (isCancelled()) return;
@@ -253,7 +306,7 @@ export default function ScanScreen({
           : confidences.reduce((sum, c) => sum + c, 0) / confidences.length
         : 0;
 
-    const result = createScanResult({
+    const baseResult = createScanResult({
       rawText: combinedText,
       source: 'ocr',
       confidence: avgConfidence,
@@ -265,6 +318,8 @@ export default function ScanScreen({
       fallbackReason,
       profile,
     });
+    const result = await tryAutoAttachOff(baseResult, srcs, signal, preloadedOff);
+    if (isCancelled()) return;
     onComplete(result);
     setLastId(result.id);
     setLastResult(result);
@@ -277,7 +332,7 @@ export default function ScanScreen({
     }
   };
 
-  const processImages = async (srcs: string[]) => {
+  const processImages = async (srcs: string[], preloadedOff?: OpenFoodFactsProduct) => {
     if (srcs.length === 0) return;
     scanAbortRef.current?.abort();
     const controller = new AbortController();
@@ -313,7 +368,7 @@ export default function ScanScreen({
           setProgress(0.06 + ((i + 1) / srcs.length) * 0.18);
         }
         if (isCancelled()) return;
-        await runTesseractBatch(srcs, thumbUrls, runId, controller.signal);
+        await runTesseractBatch(srcs, thumbUrls, runId, controller.signal, undefined, preloadedOff);
         return;
       }
 
@@ -358,12 +413,14 @@ export default function ScanScreen({
         onAiAvailable();
         setProgress(0.94);
 
-        const result = createVisionScanResult({
+        const baseResult = createVisionScanResult({
           vision: extraction,
           profile,
           thumbUrls,
           photoCount: srcs.length,
         });
+        const result = await tryAutoAttachOff(baseResult, srcs, controller.signal, preloadedOff);
+        if (isCancelled()) return;
         onComplete(result);
         setLastId(result.id);
         setLastResult(result);
@@ -385,7 +442,7 @@ export default function ScanScreen({
           onAiUnavailable(err.code);
         }
         const reason = err instanceof Error ? err.message : 'Gemini Vision unavailable';
-        await runTesseractBatch(srcs, thumbUrls, runId, controller.signal, reason);
+        await runTesseractBatch(srcs, thumbUrls, runId, controller.signal, reason, preloadedOff);
       }
     } catch (err) {
       if (isCancelled()) return;
@@ -428,9 +485,8 @@ export default function ScanScreen({
     setMessage(t('scan.done.sampleOk'));
   };
 
-  const handleBarcodeLookup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = barcode.replace(/[\s-]/g, '').trim();
+  const lookupBarcodeValue = async (rawCode: string) => {
+    const cleaned = rawCode.replace(/[\s-]/g, '').trim();
     if (!cleaned || offLoading || busy) return;
     if (!isOnline || localOnlyMode || connectionMode === 'offline-local') {
       setOffError(t('openFoodFacts.offlineNote'));
@@ -440,16 +496,43 @@ export default function ScanScreen({
     setOffError(null);
     try {
       const product = await fetchOpenFoodFactsProduct(cleaned);
+      if (images.length > 0) {
+        setOffLoading(false);
+        await processImages(images, product);
+        return;
+      }
       const result = buildSupplementaryScanFromOff(product, profile);
       onComplete(result);
       setLastId(result.id);
       setLastResult(result);
       onViewResult(result.id);
     } catch (err) {
-      setOffError(err instanceof Error ? err.message : t('openFoodFacts.lookupFailed'));
+      const isNotFound = err instanceof OpenFoodFactsClientError && err.status === 404;
+      if (images.length > 0) {
+        setOffError(
+          isNotFound
+            ? t('openFoodFacts.notFoundAutoFallback')
+            : t('openFoodFacts.errorAutoFallback')
+        );
+        setOffLoading(false);
+        await processImages(images);
+        return;
+      }
+      setOffError(
+        isNotFound
+          ? t('openFoodFacts.notFoundScanLabelHint')
+          : err instanceof Error
+            ? err.message
+            : t('openFoodFacts.lookupFailed')
+      );
     } finally {
       setOffLoading(false);
     }
+  };
+
+  const handleBarcodeLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await lookupBarcodeValue(barcode);
   };
 
   const readPickedFile = async (file: File): Promise<string> => {
@@ -942,6 +1025,15 @@ export default function ScanScreen({
             className="min-h-[44px] flex-1 rounded-xl border border-[#D4DDD6] bg-[#FAF9F6] px-4 py-2 text-sm text-[#1B2420] outline-none transition focus:border-[#1E4D3B] focus:bg-white disabled:opacity-50"
           />
           <button
+            type="button"
+            onClick={() => setScannerOpen(true)}
+            disabled={!isOnline || localOnlyMode || connectionMode === 'offline-local' || offLoading || busy}
+            className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[#D4DDD6] bg-white px-4 py-2.5 text-sm font-semibold text-[#1B2420] transition hover:border-[#1E4D3B] hover:bg-[#EEF5F0] disabled:opacity-50 whitespace-nowrap"
+          >
+            <Camera className="h-4 w-4 text-[#1E4D3B]" />
+            <span>{t('openFoodFacts.scanWithCamera')}</span>
+          </button>
+          <button
             type="submit"
             disabled={!isOnline || localOnlyMode || connectionMode === 'offline-local' || offLoading || busy || barcode.trim().length < 8}
             className="min-h-[44px] rounded-xl border border-[#1E4D3B] bg-[#EEF5F0] px-5 py-2.5 text-sm font-semibold text-[#1E4D3B] transition hover:bg-[#DFECE3] disabled:opacity-50 whitespace-nowrap"
@@ -954,6 +1046,16 @@ export default function ScanScreen({
           {t('openFoodFacts.attributionNotice')}
         </p>
       </Card>
+
+      <BarcodeScannerModal
+        open={scannerOpen}
+        onClose={() => setScannerOpen(false)}
+        onDetected={(detected) => {
+          setScannerOpen(false);
+          setBarcode(detected);
+          void lookupBarcodeValue(detected);
+        }}
+      />
     </div>
   );
 }

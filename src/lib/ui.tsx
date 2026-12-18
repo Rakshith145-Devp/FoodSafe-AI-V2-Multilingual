@@ -105,22 +105,24 @@ export function SectionTitle({
   title,
   subtitle,
   action,
+  noMargin = false,
 }: {
   icon?: ReactNode;
   title: string;
   subtitle?: string;
   action?: ReactNode;
+  noMargin?: boolean;
 }) {
   return (
-    <div className="mb-4 flex items-start justify-between gap-4">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
+    <div className={noMargin ? '' : 'mb-4'}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           {icon}
           <h3 className="font-display text-base font-bold text-[#1B2420] sm:text-lg">{title}</h3>
         </div>
-        {subtitle ? <p className="mt-1 text-sm leading-relaxed text-[#526058]">{subtitle}</p> : null}
+        {action ? <div className="shrink-0">{action}</div> : null}
       </div>
-      {action ? <div className="shrink-0">{action}</div> : null}
+      {subtitle ? <p className="mt-1.5 text-sm leading-relaxed text-[#526058]">{subtitle}</p> : null}
     </div>
   );
 }

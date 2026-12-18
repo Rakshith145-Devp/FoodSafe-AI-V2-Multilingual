@@ -22,9 +22,19 @@ export interface SyncScanSummaryPayload {
     };
     sugarPer100g?: number;
     sodiumMgPer100g?: number;
+    saturatedFatPer100g?: number;
+    cholesterolMgPer100g?: number;
+    caloriesKcalPer100g?: number;
+    proteinPer100g?: number;
+    fibrePer100g?: number;
+    calciumMgPer100g?: number;
+    ironMgPer100g?: number;
+    potassiumMgPer100g?: number;
+    servingSizeText?: string;
     analysisCompleteness?: ScanResult['extracted']['analysisCompleteness'];
   };
   findingsCount: number;
+  aiExplanations?: ScanResult['aiExplanations'];
 }
 
 export interface SyncResponsePayload {
@@ -83,9 +93,21 @@ export function toSyncSummaryPayload(scan: ScanResult, ownerId: string): SyncSca
       },
       sugarPer100g: scan.extracted.sugarPer100g,
       sodiumMgPer100g: scan.extracted.sodiumMgPer100g,
+      saturatedFatPer100g: scan.extracted.saturatedFatPer100g,
+      cholesterolMgPer100g: scan.extracted.cholesterolMgPer100g,
+      caloriesKcalPer100g: scan.extracted.caloriesKcalPer100g,
+      proteinPer100g: scan.extracted.proteinPer100g,
+      fibrePer100g: scan.extracted.fibrePer100g,
+      calciumMgPer100g: scan.extracted.calciumMgPer100g,
+      ironMgPer100g: scan.extracted.ironMgPer100g,
+      potassiumMgPer100g: scan.extracted.potassiumMgPer100g,
+      servingSizeText: scan.extracted.servingSizeText,
       analysisCompleteness: scan.extracted.analysisCompleteness,
     },
     findingsCount: scan.findings.length,
+    ...(scan.aiExplanations && Object.keys(scan.aiExplanations).length > 0
+      ? { aiExplanations: scan.aiExplanations }
+      : {}),
   };
 }
 
@@ -115,6 +137,7 @@ export async function syncPendingScans(opts: {
   isOnline: boolean;
   syncConsent: boolean;
   isLocalOnlyMode?: boolean;
+  accessToken?: string | null;
   fetchImpl?: typeof fetch;
 }): Promise<SyncBatchOutcome> {
   if (opts.isLocalOnlyMode || !opts.isOnline || !opts.syncConsent) {
@@ -137,9 +160,13 @@ export async function syncPendingScans(opts: {
     const timer = setTimeout(() => controller.abort(), 12000);
     try {
       const records = eligible.map((scan) => toSyncSummaryPayload(scan, opts.ownerId));
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (opts.accessToken) {
+        headers.Authorization = `Bearer ${opts.accessToken}`;
+      }
       const res = await doFetch('/api/sync/scans', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         signal: controller.signal,
         body: JSON.stringify({
           ownerId: opts.ownerId,

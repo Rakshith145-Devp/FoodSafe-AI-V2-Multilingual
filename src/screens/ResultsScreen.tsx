@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowLeft,
+  Award,
   Barcode,
+  Camera,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
@@ -21,27 +23,40 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import BarcodeScannerModal from '@/components/BarcodeScannerModal';
 import { SyncStatusBadge } from '@/components/ConnectionBanner';
 import { getLanguageOption } from '@/i18n/languages';
-import { createScanResult, summarizeAllergens, type AllergenClassification } from '@/lib/analysis';
+import {
+  createScanResult,
+  evaluateNutritionalBenefits,
+  summarizeAllergens,
+  type AllergenClassification,
+} from '@/lib/analysis';
 import { evaluateLabelCompleteness, type CompletenessItemState } from '@/lib/completeness';
 import { askProductQuestion, fetchAiSummaryExplanation } from '@/lib/explain';
 import {
   translateAdditiveNote,
   translateAllergenName,
+  translateEvidenceSource,
   translateExpirySummary,
   translateFinding,
+  translateFindingClassification,
   translateIngredientInsight,
   translateUnreadableField,
   translateVerdictExplanation,
 } from '@/lib/i18nFormatters';
-import { fetchOpenFoodFactsProduct } from '@/lib/openfoodfacts';
+import {
+  attachOpenFoodFactsCrossCheck,
+  compareOffWithLabel,
+  fetchOpenFoodFactsProduct,
+} from '@/lib/openfoodfacts';
 import { Card, SectionTitle, VERDICT_STYLE, VerdictBadge, cn, formatDate } from '@/lib/ui';
 import type {
   Additive,
   AiExplanation,
   ConnectionMode,
   Finding,
+  FindingClassification,
   IngredientInsight,
   LanguageCode,
   Profile,
@@ -74,16 +89,62 @@ const INSIGHT_CHIP_STYLE: Record<IngredientInsight['status'], string> = {
   unknown: 'border-dashed border-[#C7D0C9] bg-white text-[#526058] hover:bg-[#F3F6F4]',
 };
 
+const CLASSIFICATION_BADGE_STYLE: Record<FindingClassification, string> = {
+  allergy_match: 'border-[#F2C9C5] bg-white text-[#8F201B]',
+  dietary_conflict: 'border-[#F3DA9E] bg-white text-[#8A5308]',
+  health_nutrition_concern: 'border-[#E6C987] bg-white text-[#7A4907]',
+  insufficient_info: 'border-[#CBD5CE] bg-white text-[#43524A]',
+  no_conflict: 'border-[#C5DACA] bg-white text-[#1E4D3B]',
+};
+
 function FindingRow({ finding }: { finding: Finding }) {
   const { t } = useTranslation();
   const Icon = FINDING_ICON[finding.level];
   const { title, detail } = translateFinding(finding, t);
+  const classification = finding.classification;
   return (
     <div className={cn('flex items-start gap-3 rounded-xl border p-4', FINDING_SURFACE[finding.level])}>
       <Icon className="mt-0.5 h-5 w-5 shrink-0" />
-      <div className="min-w-0">
-        <p className="text-sm font-bold leading-snug">{title}</p>
+      <div className="min-w-0 flex-1">
+        <div className="flex flex-wrap items-center gap-2">
+          <p className="text-sm font-bold leading-snug">{title}</p>
+          {classification && (
+            <span
+              className={cn(
+                'rounded-md border px-2 py-0.5 text-[11px] font-semibold',
+                CLASSIFICATION_BADGE_STYLE[classification]
+              )}
+            >
+              {translateFindingClassification(classification, t)}
+            </span>
+          )}
+        </div>
         <p className="mt-1 text-sm leading-relaxed opacity-90">{detail}</p>
+        {(finding.responsibleItem || finding.evidence || finding.evidenceSource) && (
+          <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-xs opacity-85">
+            {finding.responsibleItem && (
+              <span>
+                <strong>{t('results.responsibleLabel')}: </strong>
+                {finding.responsibleItem}
+              </span>
+            )}
+            {finding.evidence && finding.evidence !== finding.responsibleItem && (
+              <span>
+                <strong>{t('results.evidenceLabel')}: </strong>
+                {finding.evidence}
+              </span>
+            )}
+            {finding.evidenceSource && (
+              <span>
+                <strong>{t('results.sourceLabel')}: </strong>
+                {translateEvidenceSource(finding.evidenceSource, t)}
+              </span>
+            )}
+          </div>
+        )}
+        {classification === 'health_nutrition_concern' && (
+          <p className="mt-1.5 text-[11px] italic opacity-80">{t('results.nonDiagnosticReminder')}</p>
+        )}
       </div>
     </div>
   );
@@ -143,6 +204,7 @@ export default function ResultsScreen({
   const [barcodeInput, setBarcodeInput] = useState('');
   const [offLoading, setOffLoading] = useState(false);
   const [offError, setOffError] = useState<string | null>(null);
+  const [offScannerOpen, setOffScannerOpen] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
   const [question, setQuestion] = useState('');
@@ -260,6 +322,9 @@ export default function ResultsScreen({
 
   const completeness = result.extracted.analysisCompleteness ?? 'complete';
   const completenessReport = evaluateLabelCompleteness(result);
+  const benefitsReport =
+    result.nutritionalBenefits ??
+    evaluateNutritionalBenefits(result.extracted, result.ocrConfidence);
   const selectedAdditive: Additive | null =
     selectedAdditiveIdx !== null && result.extracted.additives[selectedAdditiveIdx]
       ? result.extracted.additives[selectedAdditiveIdx]
@@ -277,10 +342,12 @@ export default function ResultsScreen({
           : t('results.sourceSample');
 
   const whyVerdictCopy = translateVerdictExplanation(result, t);
+  const offCrossCheck = result.openFoodFacts
+    ? result.offCrossCheck ?? compareOffWithLabel(result, result.openFoodFacts)
+    : undefined;
 
-  const handleOffLookup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const cleaned = barcodeInput.replace(/[\s-]/g, '').trim();
+  const lookupOffBarcode = async (rawCode: string) => {
+    const cleaned = rawCode.replace(/[\s-]/g, '').trim();
     if (!cleaned || offLoading) return;
     if (!isOnline || connectionMode === 'offline-local') {
       setOffError(t('openFoodFacts.offlineNote'));
@@ -290,16 +357,18 @@ export default function ResultsScreen({
     setOffError(null);
     try {
       const product = await fetchOpenFoodFactsProduct(cleaned);
-      // Supplementary attachment only: never overwrite package-extracted text, allergens, expiry, or verdict.
-      onUpdateScan({
-        ...result,
-        openFoodFacts: product,
-      });
+      // Supplementary attachment + cross-check: never overwrite scanned label text, allergens, expiry, or nutrition quantities.
+      onUpdateScan(attachOpenFoodFactsCrossCheck(result, product));
     } catch (err) {
       setOffError(err instanceof Error ? err.message : t('openFoodFacts.lookupFailed'));
     } finally {
       setOffLoading(false);
     }
+  };
+
+  const handleOffLookup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await lookupOffBarcode(barcodeInput);
   };
 
   const handleRefreshAi = () => {
@@ -574,7 +643,7 @@ export default function ResultsScreen({
 
             <div className="flex items-start gap-3 rounded-xl border border-[#E3E7E1] bg-[#FAF9F6] p-4">
               <CircleDot className="mt-0.5 h-5 w-5 shrink-0 text-[#3B5E4C]" />
-              <div>
+              <div className="min-w-0 flex-1">
                 <p className="text-sm font-bold text-[#1B2420]">{t('results.nutrition.title')}</p>
                 <p className="mt-0.5 text-sm text-[#2F3E37] tabular-nums">
                   {result.extracted.sugarPer100g !== undefined
@@ -585,6 +654,64 @@ export default function ResultsScreen({
                     ? t('results.nutrition.sodiumValue', { value: Math.round(result.extracted.sodiumMgPer100g) })
                     : t('results.nutrition.sodiumMissing')}
                 </p>
+                {result.extracted.servingSizeText && (
+                  <p className="mt-1 text-xs font-medium text-[#526058]">
+                    {t('results.nutritionalBenefits.servingContext', {
+                      serving: result.extracted.servingSizeText,
+                    })}
+                  </p>
+                )}
+                {(result.extracted.saturatedFatPer100g !== undefined ||
+                  result.extracted.cholesterolMgPer100g !== undefined ||
+                  result.extracted.caloriesKcalPer100g !== undefined ||
+                  result.extracted.proteinPer100g !== undefined ||
+                  result.extracted.fibrePer100g !== undefined ||
+                  result.extracted.calciumMgPer100g !== undefined ||
+                  result.extracted.ironMgPer100g !== undefined ||
+                  result.extracted.potassiumMgPer100g !== undefined) && (
+                  <div className="mt-2 flex flex-wrap gap-1.5 text-xs text-[#2F3E37] tabular-nums">
+                    {result.extracted.saturatedFatPer100g !== undefined && (
+                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                        {t('profileBuilder.nutrients.saturated_fat.label')}: {result.extracted.saturatedFatPer100g} g
+                      </span>
+                    )}
+                    {result.extracted.cholesterolMgPer100g !== undefined && (
+                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                        {t('profileBuilder.nutrients.cholesterol.label')}: {Math.round(result.extracted.cholesterolMgPer100g)} mg
+                      </span>
+                    )}
+                    {result.extracted.caloriesKcalPer100g !== undefined && (
+                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                        {t('profileBuilder.nutrients.calories.label')}: {Math.round(result.extracted.caloriesKcalPer100g)} kcal
+                      </span>
+                    )}
+                    {result.extracted.proteinPer100g !== undefined && (
+                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                        {t('profileBuilder.nutrients.protein.label')}: {result.extracted.proteinPer100g} g
+                      </span>
+                    )}
+                    {result.extracted.fibrePer100g !== undefined && (
+                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                        {t('profileBuilder.nutrients.fibre.label')}: {result.extracted.fibrePer100g} g
+                      </span>
+                    )}
+                    {result.extracted.calciumMgPer100g !== undefined && (
+                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                        {t('results.nutritionalBenefits.nutrientLabels.calcium')}: {Math.round(result.extracted.calciumMgPer100g)} mg
+                      </span>
+                    )}
+                    {result.extracted.ironMgPer100g !== undefined && (
+                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                        {t('results.nutritionalBenefits.nutrientLabels.iron')}: {result.extracted.ironMgPer100g} mg
+                      </span>
+                    )}
+                    {result.extracted.potassiumMgPer100g !== undefined && (
+                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                        {t('results.nutritionalBenefits.nutrientLabels.potassium')}: {Math.round(result.extracted.potassiumMgPer100g)} mg
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -833,6 +960,70 @@ export default function ResultsScreen({
               <FindingRow key={f.id} finding={f} />
             ))}
         </div>
+      </Card>
+
+      <Card className="p-6">
+        <SectionTitle
+          icon={<Award className="h-5 w-5 text-[#1E4D3B]" />}
+          title={t('results.nutritionalBenefits.title')}
+          subtitle={t('results.nutritionalBenefits.subtitle')}
+          action={
+            <div className="flex flex-wrap items-center gap-2">
+              {benefitsReport.servingSizeText && (
+                <span className="rounded-md border border-[#D4DDD6] bg-[#FAF9F6] px-2.5 py-1 text-[11px] font-semibold text-[#526058]">
+                  {t('results.nutritionalBenefits.servingContext', {
+                    serving: benefitsReport.servingSizeText,
+                  })}
+                </span>
+              )}
+              <span className="rounded-md border border-[#C5DACA] bg-[#EEF5F0] px-2.5 py-1 text-[11px] font-bold tracking-wide text-[#1E4D3B]">
+                {t('results.nutritionalBenefits.badge')}
+              </span>
+            </div>
+          }
+        />
+
+        {benefitsReport.missingOrUnreliableNoteKey && (
+          <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-[#F3DA9E] bg-[#FEF9EC] p-3.5 text-xs leading-relaxed text-[#7A4907]">
+            <Info className="mt-0.5 h-4 w-4 shrink-0 text-[#B45309]" />
+            <span>{t(benefitsReport.missingOrUnreliableNoteKey)}</span>
+          </div>
+        )}
+
+        {benefitsReport.items.length > 0 && (
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+            {benefitsReport.items.map((item) => (
+              <div
+                key={item.nutrient}
+                className="rounded-xl border border-[#C5DACA] bg-[#EEF5F0]/70 p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <span className="text-sm font-bold text-[#1E4D3B]">
+                      {t(`results.nutritionalBenefits.nutrientLabels.${item.nutrient}`)}
+                    </span>
+                    <span className="rounded-md border border-[#C5DACA] bg-white px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#1B2420]">
+                      {item.value} {item.unit} {t('results.nutritionalBenefits.per100gSuffix')}
+                    </span>
+                  </div>
+                  <span
+                    className={cn(
+                      'rounded-md border px-2 py-0.5 text-[11px] font-semibold',
+                      item.tier === 'rich'
+                        ? 'border-[#1E4D3B] bg-[#1E4D3B] text-white'
+                        : 'border-[#C5DACA] bg-white text-[#1E4D3B]'
+                    )}
+                  >
+                    {t(`results.nutritionalBenefits.tiers.${item.tier}`)}
+                  </span>
+                </div>
+                <p className="mt-2 text-xs leading-relaxed text-[#2F3E37]">
+                  {t(item.roleKey)}
+                </p>
+              </div>
+            ))}
+          </div>
+        )}
       </Card>
 
       <Card className="p-6">
@@ -1121,6 +1312,15 @@ export default function ResultsScreen({
             className="min-h-[42px] flex-1 rounded-xl border border-[#D4DDD6] bg-[#FAF9F6] px-3.5 py-2 text-sm text-[#1B2420] outline-none focus:border-[#1E4D3B] focus:bg-white disabled:opacity-50"
           />
           <button
+            type="button"
+            onClick={() => setOffScannerOpen(true)}
+            disabled={!isOnline || connectionMode === 'offline-local' || offLoading}
+            className="inline-flex min-h-[42px] items-center justify-center gap-1.5 rounded-xl border border-[#D4DDD6] bg-white px-3.5 py-2 text-xs font-semibold text-[#1B2420] transition hover:border-[#1E4D3B] hover:bg-[#EEF5F0] disabled:opacity-50 whitespace-nowrap"
+          >
+            <Camera className="h-3.5 w-3.5 text-[#1E4D3B]" />
+            <span>{t('openFoodFacts.scanWithCamera')}</span>
+          </button>
+          <button
             type="submit"
             disabled={!isOnline || connectionMode === 'offline-local' || offLoading || barcodeInput.trim().length < 8}
             className="min-h-[42px] rounded-xl border border-[#1E4D3B] bg-[#EEF5F0] px-4 py-2 text-xs font-semibold text-[#1E4D3B] transition hover:bg-[#DFECE3] disabled:opacity-50 whitespace-nowrap"
@@ -1131,30 +1331,58 @@ export default function ResultsScreen({
         {offError && <p className="mt-2 text-xs text-[#B45309]">{offError}</p>}
 
         {result.openFoodFacts && (
-          <div className="mt-4 rounded-xl border border-[#DCE2DA] bg-[#FAF9F6] p-4 text-xs space-y-2.5">
+          <div className="mt-4 rounded-xl border border-[#DCE2DA] bg-[#FAF9F6] p-4 text-xs space-y-3">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <p className="text-sm font-bold text-[#1B2420]">
                   {result.openFoodFacts.productName ?? t('openFoodFacts.unnamed')}
                 </p>
                 <p className="text-[#526058]">
-                  {[result.openFoodFacts.brands, result.openFoodFacts.quantity, result.openFoodFacts.barcode]
+                  {[
+                    result.openFoodFacts.brands,
+                    result.openFoodFacts.quantity,
+                    result.openFoodFacts.barcode,
+                    result.openFoodFacts.nutriments.servingSizeText
+                      ? t('results.nutritionalBenefits.servingContext', {
+                          serving: result.openFoodFacts.nutriments.servingSizeText,
+                        })
+                      : null,
+                  ]
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
               </div>
-              {result.openFoodFacts.productUrl && (
-                <a
-                  href={result.openFoodFacts.productUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 font-semibold text-[#1E4D3B] hover:underline"
-                >
-                  <span>{t('openFoodFacts.viewRecord')}</span>
-                  <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {result.openFoodFacts.nutriscoreGrade && (
+                  <span className="rounded-md border border-[#D4DDD6] bg-white px-2 py-0.5 text-[11px] font-bold uppercase text-[#1E4D3B]">
+                    Nutri-Score {result.openFoodFacts.nutriscoreGrade}
+                  </span>
+                )}
+                {result.openFoodFacts.novaGroup && (
+                  <span className="rounded-md border border-[#D4DDD6] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#526058]">
+                    NOVA {result.openFoodFacts.novaGroup}
+                  </span>
+                )}
+                {result.openFoodFacts.productUrl && (
+                  <a
+                    href={result.openFoodFacts.productUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-[#1E4D3B] hover:underline"
+                  >
+                    <span>{t('openFoodFacts.viewRecord')}</span>
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </a>
+                )}
+              </div>
             </div>
+
+            {result.openFoodFacts.categories && result.openFoodFacts.categories.length > 0 && (
+              <p className="text-[#2F3E37]">
+                <strong className="text-[#1B2420]">{t('openFoodFacts.categoriesLabel')} </strong>
+                {result.openFoodFacts.categories.slice(0, 5).join(', ')}
+              </p>
+            )}
 
             {result.openFoodFacts.ingredientsText && (
               <p className="leading-relaxed text-[#2F3E37]">
@@ -1194,12 +1422,109 @@ export default function ResultsScreen({
               </p>
             )}
 
+            {offCrossCheck && offCrossCheck.identityMatch !== 'no_label_comparison' && (
+              <div className="rounded-xl border border-[#DCE2DA] bg-white p-3.5 space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="font-bold text-[#1B2420]">{t('openFoodFacts.crossCheckTitle')}</p>
+                  <span
+                    className={cn(
+                      'rounded-md border px-2 py-0.5 text-[11px] font-semibold',
+                      offCrossCheck.identityMatch === 'verified_barcode'
+                        ? 'border-[#C5DACA] bg-[#EEF5F0] text-[#1E4D3B]'
+                        : offCrossCheck.identityMatch === 'mismatch_warning'
+                          ? 'border-[#F2C9C5] bg-[#FDF3F2] text-[#8F201B]'
+                          : 'border-[#F3DA9E] bg-[#FEF9EC] text-[#8A5308]'
+                    )}
+                  >
+                    {t(`openFoodFacts.identity.${offCrossCheck.identityMatch}`)}
+                  </span>
+                </div>
+
+                {offCrossCheck.offOnlyAllergens.length > 0 && (
+                  <p className="rounded-lg border border-[#F2C9C5] bg-[#FDF3F2] px-2.5 py-1.5 text-[#8F201B]">
+                    <strong>{t('openFoodFacts.offOnlyAllergensLabel')} </strong>
+                    {offCrossCheck.offOnlyAllergens.join(', ')}
+                  </p>
+                )}
+
+                {offCrossCheck.labelOnlyAllergens.length > 0 && (
+                  <p className="rounded-lg border border-[#F3DA9E] bg-[#FEF9EC] px-2.5 py-1.5 text-[#8A5308]">
+                    <strong>{t('openFoodFacts.labelOnlyAllergensLabel')} </strong>
+                    {offCrossCheck.labelOnlyAllergens.join(', ')}
+                  </p>
+                )}
+
+                {offCrossCheck.nutritionComparisons.length > 0 && (
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {offCrossCheck.nutritionComparisons.map((row) => (
+                      <div
+                        key={row.metric}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-[#ECEFE9] bg-[#FAF9F6] px-2.5 py-1.5 tabular-nums"
+                      >
+                        <span className="font-semibold text-[#1B2420]">
+                          {t(`openFoodFacts.metrics.${row.metric}`)}
+                        </span>
+                        <span className="text-[#526058]">
+                          {row.labelValue !== null ? `${row.labelValue} ${row.unit}` : '—'}
+                          {' / '}
+                          {row.offValue !== null ? `${row.offValue} ${row.unit}` : '—'}
+                          {' · '}
+                          <strong
+                            className={cn(
+                              row.status === 'differs'
+                                ? 'text-[#B45309]'
+                                : row.status === 'match'
+                                  ? 'text-[#1E4D3B]'
+                                  : 'text-[#526058]'
+                            )}
+                          >
+                            {t(`openFoodFacts.compStatus.${row.status}`)}
+                          </strong>
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {offCrossCheck.notes.length > 0 && (
+                  <ul className="list-disc space-y-1 pl-4 text-[#526058]">
+                    {offCrossCheck.notes.map((n, i) => (
+                      <li key={i}>{n}</li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            )}
+
+            {result.source === 'openfoodfacts' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#F3DA9E] bg-[#FEF9EC] px-3 py-2 text-[#7A4907]">
+                <span>{t('openFoodFacts.verifyPhysicalPackPrompt')}</span>
+                <button
+                  type="button"
+                  onClick={onGoToScan}
+                  className="min-h-[32px] rounded-lg border border-[#D9A74A] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#8A5308] hover:bg-[#FEF4D6]"
+                >
+                  {t('openFoodFacts.scanPackLabelCta')}
+                </button>
+              </div>
+            )}
+
             <p className="border-t border-[#E3E7E1] pt-2 text-[11px] text-[#526058]">
               {t('openFoodFacts.attributionNotice')}
             </p>
           </div>
         )}
       </Card>
+
+      <BarcodeScannerModal
+        open={offScannerOpen}
+        onClose={() => setOffScannerOpen(false)}
+        onDetected={(code) => {
+          setOffScannerOpen(false);
+          setBarcodeInput(code);
+          void lookupOffBarcode(code);
+        }}
+      />
 
       <Card className="p-6">
         <div className="flex flex-wrap items-center justify-between gap-3">

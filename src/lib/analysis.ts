@@ -16,13 +16,27 @@ import {
   parseShelfLife,
   resolveVisionExpiry,
 } from '@/lib/dates';
+import {
+  TRANS_HYDROGENATED_FAT_TERMS,
+  getCustomProfileEntries,
+  getEffectiveDiets,
+  getEffectiveHealthConditions,
+  inferCustomEntryRules,
+} from '@/lib/profileBuilder';
 import type {
   Additive,
   AllergenFlag,
   AllergenId,
+  ExtendedDietId,
   ExtractedLabel,
   Finding,
+  FindingClassification,
+  FindingEvidenceSource,
   IngredientInsight,
+  NutrientMetricKey,
+  NutritionalBenefitItem,
+  NutritionalBenefitsReport,
+  NutritionalBenefitTier,
   Profile,
   ScanResult,
   Verdict,
@@ -219,9 +233,23 @@ function extractAdditives(rawText: string): Additive[] {
   return out.slice(0, 14);
 }
 
-function extractNutrition(rawText: string): { sugar?: number; sodiumMg?: number } {
+interface ParsedNutrition {
+  sugar?: number;
+  sodiumMg?: number;
+  saturatedFat?: number;
+  cholesterolMg?: number;
+  caloriesKcal?: number;
+  protein?: number;
+  fibre?: number;
+  calciumMg?: number;
+  ironMg?: number;
+  potassiumMg?: number;
+  servingSizeText?: string;
+}
+
+function extractNutrition(rawText: string): ParsedNutrition {
   let sugar: number | undefined;
-  const s1 = rawText.match(/of which sugars?\s*:??\s*([\d.]+)\s*g/i);
+  const s1 = rawText.match(/of which sugars?\s*:?\s*([\d.]+)\s*g/i);
   const s2 = rawText.match(/\bsugars?\s*:\s*([\d.]+)\s*g/i);
   const s3 = rawText.match(/\bsugars?\s+(\d+(?:\.\d+)?)\s*g/i);
   if (s1) sugar = parseFloat(s1[1]);
@@ -234,7 +262,58 @@ function extractNutrition(rawText: string): { sugar?: number; sodiumMg?: number 
   if (n1) sodiumMg = parseFloat(n1[1]) * (n1[2].toLowerCase() === 'g' ? 1000 : 1);
   else if (n2) sodiumMg = parseFloat(n2[1]) * 400;
 
-  return { sugar, sodiumMg };
+  let saturatedFat: number | undefined;
+  const sf1 = rawText.match(/(?:saturated\s*(?:fat(?:ty\s*acids?)?)?|saturates)\s*:?\s*([\d.]+)\s*g/i);
+  if (sf1) saturatedFat = parseFloat(sf1[1]);
+
+  let cholesterolMg: number | undefined;
+  const ch1 = rawText.match(/cholesterol\s*:?\s*([\d.]+)\s*(mg|g)/i);
+  if (ch1) cholesterolMg = parseFloat(ch1[1]) * (ch1[2].toLowerCase() === 'g' ? 1000 : 1);
+
+  let caloriesKcal: number | undefined;
+  const cal1 = rawText.match(/(?:energy|calories)\s*:?\s*([\d.]+)\s*kcal/i);
+  if (cal1) caloriesKcal = parseFloat(cal1[1]);
+
+  let protein: number | undefined;
+  const pr1 = rawText.match(/\bproteins?\s*:?\s*([\d.]+)\s*g/i);
+  if (pr1) protein = parseFloat(pr1[1]);
+
+  let fibre: number | undefined;
+  const fb1 = rawText.match(/(?:dietary\s+)?fib(?:re|er)s?\s*:?\s*([\d.]+)\s*g/i);
+  if (fb1) fibre = parseFloat(fb1[1]);
+
+  let calciumMg: number | undefined;
+  const ca1 = rawText.match(/\bcalcium\s*:?\s*([\d.]+)\s*(mg|g)\b/i);
+  if (ca1) calciumMg = parseFloat(ca1[1]) * (ca1[2].toLowerCase() === 'g' ? 1000 : 1);
+
+  let ironMg: number | undefined;
+  const fe1 = rawText.match(/\biron\s*:?\s*([\d.]+)\s*(mg|mcg|g)\b/i);
+  if (fe1) {
+    const unit = fe1[2].toLowerCase();
+    ironMg = parseFloat(fe1[1]) * (unit === 'g' ? 1000 : unit === 'mcg' ? 0.001 : 1);
+  }
+
+  let potassiumMg: number | undefined;
+  const k1 = rawText.match(/\bpotassium\s*:?\s*([\d.]+)\s*(mg|g)\b/i);
+  if (k1) potassiumMg = parseFloat(k1[1]) * (k1[2].toLowerCase() === 'g' ? 1000 : 1);
+
+  let servingSizeText: string | undefined;
+  const srv1 = rawText.match(/\bserving\s*size\s*:?\s*([^\n,;]{2,40})/i);
+  if (srv1) servingSizeText = srv1[1].trim();
+
+  return {
+    sugar,
+    sodiumMg,
+    saturatedFat,
+    cholesterolMg,
+    caloriesKcal,
+    protein,
+    fibre,
+    calciumMg,
+    ironMg,
+    potassiumMg,
+    servingSizeText,
+  };
 }
 
 const NON_ALLERGEN_CONTAINS_CLAUSE_RE = /^(?:added\s+flavou?r|permitted\s+|natural\s+(?:and|or)\s+|artificial\s+flavou?r|nature\s+identical|preservative|colou?r|sweetener|caffeine|no\s+allergens?|none\b)/i;
@@ -295,7 +374,25 @@ export function extractLabel(rawText: string, ocrConfidence?: number): Extracted
     if (!flags.some((f) => f.allergen === a)) flags.push({ allergen: a, ingredient: 'may-contain notice', source: 'traces' });
   }
 
-  const { sugar, sodiumMg } = extractNutrition(normalized);
+  const {
+    sugar,
+    sodiumMg,
+    saturatedFat,
+    cholesterolMg,
+    caloriesKcal,
+    protein,
+    fibre,
+    calciumMg,
+    ironMg,
+    potassiumMg,
+    servingSizeText,
+  } = extractNutrition(normalized);
+  const rawDeclaredTerms = declaredSection
+    ? declaredSection.split(/[,;/]+/).map((s) => s.trim()).filter(Boolean)
+    : [];
+  const rawMayTerms = maySection
+    ? maySection.split(/[,;/]+/).map((s) => s.trim()).filter(Boolean)
+    : [];
   const warnings: string[] = [];
   if (sugar === undefined && HIGH_SUGAR_TERMS.some((t) => lower.includes(t))) {
     warnings.push('Contains multiple sugar sources, but no clear sugar value was found on the label.');
@@ -322,6 +419,8 @@ export function extractLabel(rawText: string, ocrConfidence?: number): Extracted
     ingredients,
     declaredContains,
     mayContain,
+    rawDeclaredTerms,
+    rawMayTerms,
     flags,
     additives: extractAdditives(normalized),
     expiry,
@@ -330,6 +429,15 @@ export function extractLabel(rawText: string, ocrConfidence?: number): Extracted
     shelfLife,
     sugarPer100g: sugar,
     sodiumMgPer100g: sodiumMg,
+    saturatedFatPer100g: saturatedFat,
+    cholesterolMgPer100g: cholesterolMg,
+    caloriesKcalPer100g: caloriesKcal,
+    proteinPer100g: protein,
+    fibrePer100g: fibre,
+    calciumMgPer100g: calciumMg,
+    ironMgPer100g: ironMg,
+    potassiumMgPer100g: potassiumMg,
+    servingSizeText,
     warnings,
     additivesReliable,
     ingredientInsights,
@@ -431,8 +539,19 @@ export function extractLabelFromPhotos(
     }
   }
 
+  const rawDeclaredTerms = dedupePreserveOrder(perPhoto.flatMap((p) => p.label.rawDeclaredTerms ?? []));
+  const rawMayTerms = dedupePreserveOrder(perPhoto.flatMap((p) => p.label.rawMayTerms ?? []));
   const sugarPer100g = perPhoto.find((p) => p.label.sugarPer100g !== undefined)?.label.sugarPer100g;
   const sodiumMgPer100g = perPhoto.find((p) => p.label.sodiumMgPer100g !== undefined)?.label.sodiumMgPer100g;
+  const saturatedFatPer100g = perPhoto.find((p) => p.label.saturatedFatPer100g !== undefined)?.label.saturatedFatPer100g;
+  const cholesterolMgPer100g = perPhoto.find((p) => p.label.cholesterolMgPer100g !== undefined)?.label.cholesterolMgPer100g;
+  const caloriesKcalPer100g = perPhoto.find((p) => p.label.caloriesKcalPer100g !== undefined)?.label.caloriesKcalPer100g;
+  const proteinPer100g = perPhoto.find((p) => p.label.proteinPer100g !== undefined)?.label.proteinPer100g;
+  const fibrePer100g = perPhoto.find((p) => p.label.fibrePer100g !== undefined)?.label.fibrePer100g;
+  const calciumMgPer100g = perPhoto.find((p) => p.label.calciumMgPer100g !== undefined)?.label.calciumMgPer100g;
+  const ironMgPer100g = perPhoto.find((p) => p.label.ironMgPer100g !== undefined)?.label.ironMgPer100g;
+  const potassiumMgPer100g = perPhoto.find((p) => p.label.potassiumMgPer100g !== undefined)?.label.potassiumMgPer100g;
+  const servingSizeText = perPhoto.find((p) => p.label.servingSizeText !== undefined)?.label.servingSizeText;
 
   const warnings: string[] = [];
   const combinedRawLower = usable.map((s) => s.rawText.toLowerCase()).join('\n');
@@ -480,6 +599,8 @@ export function extractLabelFromPhotos(
     ingredients,
     declaredContains,
     mayContain,
+    rawDeclaredTerms,
+    rawMayTerms,
     flags,
     additives: additives.slice(0, 12),
     additivesReliable,
@@ -489,6 +610,15 @@ export function extractLabelFromPhotos(
     shelfLife,
     sugarPer100g,
     sodiumMgPer100g,
+    saturatedFatPer100g,
+    cholesterolMgPer100g,
+    caloriesKcalPer100g,
+    proteinPer100g,
+    fibrePer100g,
+    calciumMgPer100g,
+    ironMgPer100g,
+    potassiumMgPer100g,
+    servingSizeText,
     warnings,
     extractionNotes: extraNotes.length > 0 ? dedupePreserveOrder(extraNotes) : undefined,
     ingredientInsights,
@@ -684,19 +814,169 @@ function f(
   title: string,
   detail: string,
   i18nKey?: string,
-  i18nParams?: Record<string, string | number>
+  i18nParams?: Record<string, string | number>,
+  meta?: {
+    classification?: FindingClassification;
+    responsibleItem?: string;
+    evidence?: string;
+    evidenceSource?: FindingEvidenceSource;
+    ruleName?: string;
+    customEntryId?: string;
+  }
 ): Finding {
-  return i18nKey
-    ? { id: 'f' + ++findingSeq, level, title, detail, i18nKey, i18nParams }
-    : { id: 'f' + ++findingSeq, level, title, detail };
+  return {
+    id: 'f' + ++findingSeq,
+    level,
+    title,
+    detail,
+    ...(i18nKey ? { i18nKey, i18nParams } : {}),
+    ...(meta ?? {}),
+  };
+}
+
+function sanitizeForExtendedRuleMatching(text: string, mode: 'eggs' | 'tree_nuts' | 'general'): string {
+  let cleaned = sanitizeForAllergenMatching(text);
+  if (mode === 'eggs') {
+    cleaned = cleaned.replace(/\b(?:eggplant|eggetarian|eggless|egg[-\s]+free)\b/g, ' ');
+  } else if (mode === 'tree_nuts') {
+    cleaned = cleaned
+      .replace(/\b(?:coconut|nutmeg|butternut|doughnut|donut|water\s+chestnut|peanut|peanuts|groundnut|nut[-\s]+free)\b/g, ' ');
+  } else {
+    cleaned = cleaned.replace(/\b(?:eggplant|nutmeg|butternut)\b/g, ' ');
+  }
+  return cleaned;
+}
+
+function findMatchingTokens(tokens: string[], terms: string[], mode: 'eggs' | 'tree_nuts' | 'general' = 'general'): string[] {
+  const matched: string[] = [];
+  for (const token of tokens) {
+    const cleaned = sanitizeForExtendedRuleMatching(token, mode);
+    if (terms.some((term) => hasWordMatch(cleaned, term))) {
+      matched.push(token);
+    }
+  }
+  return dedupePreserveOrder(matched);
+}
+
+function getLabelNutrientValue(label: ExtractedLabel, nutrient: NutrientMetricKey): number | undefined {
+  switch (nutrient) {
+    case 'sugar':
+      return label.sugarPer100g;
+    case 'sodium':
+      return label.sodiumMgPer100g;
+    case 'saturated_fat':
+      return label.saturatedFatPer100g;
+    case 'cholesterol':
+      return label.cholesterolMgPer100g;
+    case 'calories':
+      return label.caloriesKcalPer100g;
+    case 'protein':
+      return label.proteinPer100g;
+    case 'fibre':
+      return label.fibrePer100g;
+  }
+}
+
+export function evaluateNutritionalBenefits(
+  label: ExtractedLabel,
+  ocrConfidence?: number
+): NutritionalBenefitsReport {
+  const dataReliable = ocrConfidence === undefined || ocrConfidence >= 55;
+  const items: NutritionalBenefitItem[] = [];
+
+  const classifyTier = (val: number, richThreshold: number, sourceThreshold: number): NutritionalBenefitTier =>
+    val >= richThreshold ? 'rich' : val >= sourceThreshold ? 'source' : 'present';
+
+  if (typeof label.proteinPer100g === 'number' && label.proteinPer100g > 0) {
+    items.push({
+      nutrient: 'protein',
+      value: Math.round(label.proteinPer100g * 10) / 10,
+      unit: 'g',
+      basis: 'per_100g',
+      tier: classifyTier(label.proteinPer100g, 10, 5),
+      roleKey: 'results.nutritionalBenefits.roles.protein',
+    });
+  }
+
+  if (typeof label.fibrePer100g === 'number' && label.fibrePer100g > 0) {
+    items.push({
+      nutrient: 'fibre',
+      value: Math.round(label.fibrePer100g * 10) / 10,
+      unit: 'g',
+      basis: 'per_100g',
+      tier: classifyTier(label.fibrePer100g, 6, 3),
+      roleKey: 'results.nutritionalBenefits.roles.fibre',
+    });
+  }
+
+  if (typeof label.calciumMgPer100g === 'number' && label.calciumMgPer100g > 0) {
+    items.push({
+      nutrient: 'calcium',
+      value: Math.round(label.calciumMgPer100g * 10) / 10,
+      unit: 'mg',
+      basis: 'per_100g',
+      tier: classifyTier(label.calciumMgPer100g, 240, 120),
+      roleKey: 'results.nutritionalBenefits.roles.calcium',
+    });
+  }
+
+  if (typeof label.ironMgPer100g === 'number' && label.ironMgPer100g > 0) {
+    items.push({
+      nutrient: 'iron',
+      value: Math.round(label.ironMgPer100g * 10) / 10,
+      unit: 'mg',
+      basis: 'per_100g',
+      tier: classifyTier(label.ironMgPer100g, 4.2, 2.1),
+      roleKey: 'results.nutritionalBenefits.roles.iron',
+    });
+  }
+
+  if (typeof label.potassiumMgPer100g === 'number' && label.potassiumMgPer100g > 0) {
+    items.push({
+      nutrient: 'potassium',
+      value: Math.round(label.potassiumMgPer100g * 10) / 10,
+      unit: 'mg',
+      basis: 'per_100g',
+      tier: classifyTier(label.potassiumMgPer100g, 600, 300),
+      roleKey: 'results.nutritionalBenefits.roles.potassium',
+    });
+  }
+
+  const missingOrUnreliableNoteKey = !dataReliable
+    ? 'results.nutritionalBenefits.lowClarityLimitation'
+    : items.length === 0
+      ? 'results.nutritionalBenefits.missingDataLimitation'
+      : undefined;
+
+  return {
+    items,
+    ...(label.servingSizeText ? { servingSizeText: label.servingSizeText } : {}),
+    dataReliable,
+    ...(missingOrUnreliableNoteKey ? { missingOrUnreliableNoteKey } : {}),
+  };
 }
 
 export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: number): { findings: Finding[]; verdict: Verdict } {
   const findings: Finding[] = [];
-  const allergies = new Set(profile.allergies);
-  const diets = new Set(profile.diets);
-  const health = new Set(profile.health);
+  const effectiveDiets = getEffectiveDiets(profile);
+  const effectiveHealth = getEffectiveHealthConditions(profile);
+  const customEntries = getCustomProfileEntries(profile);
 
+  const allergies = new Set(profile.allergies);
+  const diets = new Set<ExtendedDietId>(effectiveDiets);
+  const health = new Set(effectiveHealth);
+  const reportedMissingNutrients = new Set<NutrientMetricKey>();
+
+  const declaredTokens = dedupePreserveOrder([
+    ...(label.rawDeclaredTerms ?? []),
+    ...label.flags.filter((fl) => fl.source === 'declared').map((fl) => fl.ingredient),
+  ]);
+  const mayTokens = dedupePreserveOrder([
+    ...(label.rawMayTerms ?? []),
+    ...label.flags.filter((fl) => fl.source === 'traces').map((fl) => fl.ingredient),
+  ]);
+
+  // 1. Predefined 4 Allergies (Milk, Soy, Peanuts, Gluten)
   const allergenSummaries = summarizeAllergens(label);
   for (const summary of allergenSummaries) {
     if (!allergies.has(summary.allergen)) continue;
@@ -728,6 +1008,11 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
             ? 'finding.allergen_confirmed_declared'
             : 'finding.allergen_confirmed_ingredient';
 
+      const responsible =
+        summary.ingredients.length > 0
+          ? summary.ingredients.join(', ')
+          : summary.declared.join(', ');
+
       findings.push(
         f(
           'danger',
@@ -743,6 +1028,13 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
             declared: summary.declared.join(', '),
             ingredients: summary.ingredients.join(', '),
             precautionary: summary.precautionary.join(', '),
+          },
+          {
+            classification: 'allergy_match',
+            responsibleItem: responsible,
+            evidence: evidenceParts.join('. '),
+            evidenceSource: summary.declared.length > 0 ? 'declared_notice' : 'ingredient_list',
+            ruleName: labelName,
           }
         )
       );
@@ -750,19 +1042,27 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
     }
 
     if (summary.precautionary.length > 0) {
+      const notice = summary.precautionary.join(', ');
       findings.push(
         f(
           'caution',
           'Precautionary statement: May contain ' + labelName.toLowerCase(),
           'The packaging carries a precautionary notice ("' +
-            summary.precautionary.join(', ') +
+            notice +
             '") for ' +
             labelName.toLowerCase() +
             ', which matches your allergy profile. This is not a confirmed ingredient, but cross-contamination can occur on shared lines.',
           'finding.allergen_precautionary',
           {
             allergen: summary.allergen,
-            notice: summary.precautionary.join(', '),
+            notice,
+          },
+          {
+            classification: 'allergy_match',
+            responsibleItem: labelName,
+            evidence: notice,
+            evidenceSource: 'may_contain_notice',
+            ruleName: labelName,
           }
         )
       );
@@ -787,11 +1087,19 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
           allergen: flag.allergen,
           ingredient: flag.ingredient,
           ambiguousToken: ambMatch?.token ?? '',
+        },
+        {
+          classification: 'allergy_match',
+          responsibleItem: flag.ingredient,
+          evidence: flag.ingredient,
+          evidenceSource: 'ingredient_list',
+          ruleName: labelName,
         }
       )
     );
   }
 
+  // 2. Predefined 3 Dietary Preferences (Vegan, Lactose-free, Gluten-free)
   const cleanedIngredientText = sanitizeForAllergenMatching(label.ingredients.join(', '));
   if (diets.has('vegan')) {
     const animal = NON_VEGAN.filter((t) => hasWordMatch(cleanedIngredientText, t));
@@ -805,7 +1113,14 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
             items +
             '.',
           'finding.diet_vegan',
-          { items }
+          { items },
+          {
+            classification: 'dietary_conflict',
+            responsibleItem: items,
+            evidence: items,
+            evidenceSource: 'ingredient_list',
+            ruleName: 'Vegan',
+          }
         )
       );
     }
@@ -822,7 +1137,14 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
             reasons +
             '.',
           'finding.diet_lactose_free',
-          { items: reasons }
+          { items: reasons },
+          {
+            classification: 'dietary_conflict',
+            responsibleItem: reasons,
+            evidence: reasons,
+            evidenceSource: 'ingredient_list',
+            ruleName: 'Lactose-free',
+          }
         )
       );
     }
@@ -839,12 +1161,20 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
             reasons +
             '.',
           'finding.diet_gluten_free',
-          { items: reasons }
+          { items: reasons },
+          {
+            classification: 'dietary_conflict',
+            responsibleItem: reasons,
+            evidence: reasons,
+            evidenceSource: 'ingredient_list',
+            ruleName: 'Gluten-free',
+          }
         )
       );
     }
   }
 
+  // 3. Expiry
   if (label.expiry.status === 'expired') {
     const dateText = String(label.expiry.text ?? label.expiry.iso ?? '');
     findings.push(
@@ -886,11 +1216,17 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
         'No expiry date detected',
         label.expiry.note ??
           'Expiry date could not be detected. Check the physical packaging before eating — expiry cannot be confirmed from this scan.',
-        'finding.expiry_unknown'
+        'finding.expiry_unknown',
+        undefined,
+        {
+          classification: 'insufficient_info',
+          evidenceSource: 'missing_data',
+        }
       )
     );
   }
 
+  // 4. Predefined 3 Health Focus Conditions (Diabetes, Hypertension, Heart disease) — non-diagnostic
   const sugarWarning = label.warnings.find((w) => w.toLowerCase().includes('sugar'));
   const sodiumWarning = label.warnings.find((w) => w.toLowerCase().includes('sodium') || w.toLowerCase().includes('salt'));
 
@@ -901,9 +1237,16 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
           f(
             'danger',
             'High sugar: about ' + label.sugarPer100g + ' g per 100 g',
-            'Above the 22.5 g/100 g "high sugar" threshold used on UK front-of-pack labels. A poor choice for managing diabetes.',
+            'Above the 22.5 g/100 g "high sugar" threshold used on UK front-of-pack labels. Consider limiting or avoiding for blood-sugar monitoring.',
             'finding.sugar_high',
-            { value: label.sugarPer100g }
+            { value: label.sugarPer100g },
+            {
+              classification: 'health_nutrition_concern',
+              responsibleItem: 'Sugar',
+              evidence: `${label.sugarPer100g} g / 100 g`,
+              evidenceSource: 'nutrition_table',
+              ruleName: 'Diabetes',
+            }
           )
         );
       } else if (label.sugarPer100g > 5) {
@@ -913,7 +1256,14 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
             'Moderate sugar: about ' + label.sugarPer100g + ' g per 100 g',
             'Above 5 g/100 g. Check the serving size and how it fits into your day.',
             'finding.sugar_moderate',
-            { value: label.sugarPer100g }
+            { value: label.sugarPer100g },
+            {
+              classification: 'health_nutrition_concern',
+              responsibleItem: 'Sugar',
+              evidence: `${label.sugarPer100g} g / 100 g`,
+              evidenceSource: 'nutrition_table',
+              ruleName: 'Diabetes',
+            }
           )
         );
       } else {
@@ -923,52 +1273,349 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
             'Low sugar: about ' + label.sugarPer100g + ' g per 100 g',
             'At or below the 5 g/100 g "low sugar" level.',
             'finding.sugar_low',
-            { value: label.sugarPer100g }
+            { value: label.sugarPer100g },
+            {
+              classification: 'no_conflict',
+              responsibleItem: 'Sugar',
+              evidence: `${label.sugarPer100g} g / 100 g`,
+              evidenceSource: 'nutrition_table',
+              ruleName: 'Diabetes',
+            }
           )
         );
       }
     } else if (sugarWarning) {
-      findings.push(f('caution', 'Sugar content unclear', sugarWarning, 'finding.sugar_unclear'));
+      reportedMissingNutrients.add('sugar');
+      findings.push(
+        f('caution', 'Sugar content unclear', sugarWarning, 'finding.sugar_unclear', undefined, {
+          classification: 'insufficient_info',
+          responsibleItem: 'Sugar',
+          evidenceSource: 'missing_data',
+          ruleName: 'Diabetes',
+        })
+      );
+    } else {
+      reportedMissingNutrients.add('sugar');
+      findings.push(
+        f(
+          'caution',
+          'Sugar value missing for diabetes monitoring',
+          'No per-100g sugar value was detected on this scan. Missing nutritional data does not mean this product is low in sugar.',
+          'finding.missing_nutrient',
+          { nutrient: 'sugar', rule: 'Diabetes' },
+          {
+            classification: 'insufficient_info',
+            responsibleItem: 'Sugar',
+            evidenceSource: 'missing_data',
+            ruleName: 'Diabetes',
+          }
+        )
+      );
     }
   }
+
   if (health.has('hypertension')) {
     if (label.sodiumMgPer100g !== undefined) {
+      const rounded = Math.round(label.sodiumMgPer100g);
       if (label.sodiumMgPer100g > 600) {
         findings.push(
           f(
             'danger',
-            'High sodium: about ' + Math.round(label.sodiumMgPer100g) + ' mg per 100 g',
-            'Above the 600 mg/100 g "high salt" threshold. A poor choice for managing blood pressure.',
+            'High sodium: about ' + rounded + ' mg per 100 g',
+            'Above the 600 mg/100 g "high salt" threshold. Consider limiting or avoiding for blood-pressure monitoring.',
             'finding.sodium_high',
-            { value: Math.round(label.sodiumMgPer100g) }
+            { value: rounded },
+            {
+              classification: 'health_nutrition_concern',
+              responsibleItem: 'Sodium',
+              evidence: `${rounded} mg / 100 g`,
+              evidenceSource: 'nutrition_table',
+              ruleName: 'Hypertension',
+            }
           )
         );
       } else if (label.sodiumMgPer100g > 300) {
         findings.push(
           f(
             'caution',
-            'Moderate sodium: about ' + Math.round(label.sodiumMgPer100g) + ' mg per 100 g',
+            'Moderate sodium: about ' + rounded + ' mg per 100 g',
             'Above 300 mg/100 g. Watch portion size and other salt you eat today.',
             'finding.sodium_moderate',
-            { value: Math.round(label.sodiumMgPer100g) }
+            { value: rounded },
+            {
+              classification: 'health_nutrition_concern',
+              responsibleItem: 'Sodium',
+              evidence: `${rounded} mg / 100 g`,
+              evidenceSource: 'nutrition_table',
+              ruleName: 'Hypertension',
+            }
           )
         );
       } else {
         findings.push(
           f(
             'safe',
-            'Low sodium: about ' + Math.round(label.sodiumMgPer100g) + ' mg per 100 g',
+            'Low sodium: about ' + rounded + ' mg per 100 g',
             'At or below the 300 mg/100 g "low salt" level.',
             'finding.sodium_low',
-            { value: Math.round(label.sodiumMgPer100g) }
+            { value: rounded },
+            {
+              classification: 'no_conflict',
+              responsibleItem: 'Sodium',
+              evidence: `${rounded} mg / 100 g`,
+              evidenceSource: 'nutrition_table',
+              ruleName: 'Hypertension',
+            }
           )
         );
       }
     } else if (sodiumWarning) {
-      findings.push(f('caution', 'Sodium content unclear', sodiumWarning, 'finding.sodium_unclear'));
+      reportedMissingNutrients.add('sodium');
+      findings.push(
+        f('caution', 'Sodium content unclear', sodiumWarning, 'finding.sodium_unclear', undefined, {
+          classification: 'insufficient_info',
+          responsibleItem: 'Sodium',
+          evidenceSource: 'missing_data',
+          ruleName: 'Hypertension',
+        })
+      );
+    } else {
+      reportedMissingNutrients.add('sodium');
+      findings.push(
+        f(
+          'caution',
+          'Sodium value missing for blood pressure monitoring',
+          'No per-100g sodium value was detected on this scan. Missing nutritional data does not mean this product is low in sodium.',
+          'finding.missing_nutrient',
+          { nutrient: 'sodium', rule: 'Hypertension' },
+          {
+            classification: 'insufficient_info',
+            responsibleItem: 'Sodium',
+            evidenceSource: 'missing_data',
+            ruleName: 'Hypertension',
+          }
+        )
+      );
     }
   }
 
+  if (health.has('heart_disease')) {
+    const transMatches = findMatchingTokens(label.ingredients, TRANS_HYDROGENATED_FAT_TERMS, 'general');
+    if (transMatches.length > 0) {
+      const items = transMatches.slice(0, 3).join(', ');
+      findings.push(
+        f(
+          'caution',
+          `Heart health watch: Hydrogenated/trans-fat source (${items})`,
+          `Listed ingredient "${items}" may contribute saturated or trans fats relevant to your heart-health monitoring preferences (informational check, not a medical diagnosis).`,
+          'finding.health_trans_fat',
+          { items },
+          {
+            classification: 'health_nutrition_concern',
+            responsibleItem: items,
+            evidence: items,
+            evidenceSource: 'ingredient_list',
+            ruleName: 'Heart disease',
+          }
+        )
+      );
+    }
+    if (label.saturatedFatPer100g !== undefined) {
+      if (label.saturatedFatPer100g > 5) {
+        findings.push(
+          f(
+            'caution',
+            `High saturated fat: ${label.saturatedFatPer100g} g per 100 g`,
+            `Exceeds 5 g/100 g reference threshold for saturated fat under your heart-health monitoring preferences.`,
+            'finding.health_sat_fat_high',
+            { value: label.saturatedFatPer100g },
+            {
+              classification: 'health_nutrition_concern',
+              responsibleItem: 'Saturated fat',
+              evidence: `${label.saturatedFatPer100g} g / 100 g`,
+              evidenceSource: 'nutrition_table',
+              ruleName: 'Heart disease',
+            }
+          )
+        );
+      }
+    } else if (!reportedMissingNutrients.has('saturated_fat')) {
+      reportedMissingNutrients.add('saturated_fat');
+      findings.push(
+        f(
+          'caution',
+          'Saturated fat missing for heart-health monitoring',
+          'No saturated fat per 100 g was found on the scan. Check the physical nutrition table; missing values do not confirm suitability.',
+          'finding.missing_nutrient',
+          { nutrient: 'saturated_fat', rule: 'Heart health' },
+          {
+            classification: 'insufficient_info',
+            responsibleItem: 'Saturated fat',
+            evidenceSource: 'missing_data',
+            ruleName: 'Heart disease',
+          }
+        )
+      );
+    }
+    if (label.cholesterolMgPer100g !== undefined && label.cholesterolMgPer100g > 20) {
+      findings.push(
+        f(
+          'caution',
+          `Elevated cholesterol: ${label.cholesterolMgPer100g} mg per 100 g`,
+          `Exceeds 20 mg/100 g reference level for cholesterol under your heart-health monitoring preferences (informational check, not medical advice).`,
+          'finding.health_cholesterol_high',
+          { value: label.cholesterolMgPer100g },
+          {
+            classification: 'health_nutrition_concern',
+            responsibleItem: 'Cholesterol',
+            evidence: `${label.cholesterolMgPer100g} mg / 100 g`,
+            evidenceSource: 'nutrition_table',
+            ruleName: 'Heart disease',
+          }
+        )
+      );
+    }
+  }
+
+  // 5. Unlimited Custom Profile Entries (Allergies, Diets, Health Focus)
+  for (const entry of customEntries) {
+    const inferred = inferCustomEntryRules(entry);
+    const isAllergyCategory = entry.category === 'allergy';
+    const classificationForEntry: FindingClassification =
+      entry.category === 'allergy'
+        ? 'allergy_match'
+        : entry.category === 'diet'
+          ? 'dietary_conflict'
+          : 'health_nutrition_concern';
+
+    if (inferred.avoidTerms.length > 0) {
+      const avoidDeclared = findMatchingTokens(declaredTokens, inferred.avoidTerms, inferred.matchMode);
+      const avoidIngredients = findMatchingTokens(label.ingredients, inferred.avoidTerms, inferred.matchMode);
+      const avoidMay = findMatchingTokens(mayTokens, inferred.avoidTerms, inferred.matchMode);
+
+      if (avoidDeclared.length > 0 || avoidIngredients.length > 0) {
+        const matchedItems = dedupePreserveOrder([...avoidDeclared, ...avoidIngredients]).slice(0, 5).join(', ');
+        const evSource: FindingEvidenceSource = avoidDeclared.length > 0 ? 'declared_notice' : 'ingredient_list';
+        const level: Verdict = isAllergyCategory ? 'danger' : 'caution';
+        const detail = inferred.isLactoseIntolerance
+          ? `Your custom rule "${entry.name}" flags "${matchedItems}" as a potential lactose source (separate from a milk protein allergy).`
+          : `Your custom rule "${entry.name}" flags "${matchedItems}" for avoidance.`;
+        findings.push(
+          f(
+            level,
+            `${entry.name}: matched avoided ingredient (${matchedItems})`,
+            detail,
+            'finding.custom_avoid_match',
+            { name: entry.name, items: matchedItems, category: entry.category },
+            {
+              classification: classificationForEntry,
+              responsibleItem: matchedItems,
+              evidence: matchedItems,
+              evidenceSource: evSource,
+              ruleName: entry.name,
+              customEntryId: entry.id,
+            }
+          )
+        );
+      } else if (avoidMay.length > 0) {
+        const notice = avoidMay.slice(0, 4).join(', ');
+        findings.push(
+          f(
+            'caution',
+            `${entry.name}: precautionary notice (${notice})`,
+            `Packaging mentions possible traces ("${notice}") matching your custom rule "${entry.name}".`,
+            'finding.custom_may_contain_match',
+            { name: entry.name, notice, category: entry.category },
+            {
+              classification: classificationForEntry,
+              responsibleItem: notice,
+              evidence: notice,
+              evidenceSource: 'may_contain_notice',
+              ruleName: entry.name,
+              customEntryId: entry.id,
+            }
+          )
+        );
+      }
+    }
+
+    for (const rule of inferred.nutrientRules) {
+      const val = getLabelNutrientValue(label, rule.nutrient);
+      if (val === undefined) {
+        findings.push(
+          f(
+            'caution',
+            `${entry.name}: ${rule.nutrient.replace(/_/g, ' ')} value missing`,
+            `Your custom rule "${entry.name}" monitors ${rule.nutrient.replace(/_/g, ' ')}, which was not found on the label. Missing data does not confirm suitability.`,
+            'finding.missing_nutrient',
+            { nutrient: rule.nutrient, rule: entry.name },
+            {
+              classification: 'insufficient_info',
+              responsibleItem: rule.nutrient.replace(/_/g, ' '),
+              evidenceSource: 'missing_data',
+              ruleName: entry.name,
+              customEntryId: entry.id,
+            }
+          )
+        );
+        continue;
+      }
+
+      const failed = rule.operator === 'max' ? val > rule.threshold : val < rule.threshold;
+      if (failed) {
+        findings.push(
+          f(
+            'caution',
+            `${entry.name}: ${rule.nutrient.replace(/_/g, ' ')} is ${val} ${rule.unit}/100 g`,
+            `Your custom monitoring rule "${entry.name}" sets ${rule.operator === 'max' ? 'a max of' : 'a min of'} ${rule.threshold} ${rule.unit}/100 g; label shows ${val} ${rule.unit}/100 g.`,
+            'finding.custom_nutrient_match',
+            {
+              name: entry.name,
+              nutrient: rule.nutrient,
+              value: val,
+              operator: rule.operator,
+              threshold: rule.threshold,
+              unit: rule.unit,
+            },
+            {
+              classification: 'health_nutrition_concern',
+              responsibleItem: rule.nutrient.replace(/_/g, ' '),
+              evidence: `${val} ${rule.unit} / 100 g (rule ${rule.operator === 'max' ? '≤' : '≥'} ${rule.threshold} ${rule.unit})`,
+              evidenceSource: 'nutrition_table',
+              ruleName: entry.name,
+              customEntryId: entry.id,
+            }
+          )
+        );
+      }
+    }
+
+    if (entry.ingredientsPreferred.length > 0 && label.ingredients.length > 0) {
+      const prefMatches = findMatchingTokens(label.ingredients, entry.ingredientsPreferred, 'general');
+      if (prefMatches.length > 0) {
+        const items = prefMatches.slice(0, 4).join(', ');
+        findings.push(
+          f(
+            'safe',
+            `${entry.name}: preferred ingredient found (${items})`,
+            `Contains preferred ingredient(s) "${items}" from your rule "${entry.name}" (does not override any warnings above).`,
+            'finding.custom_preferred_match',
+            { name: entry.name, items },
+            {
+              classification: 'no_conflict',
+              responsibleItem: items,
+              evidence: items,
+              evidenceSource: 'custom_rule',
+              ruleName: entry.name,
+              customEntryId: entry.id,
+            }
+          )
+        );
+      }
+    }
+  }
+
+  // 8. Scan quality & missing data checks (Never interpret missing data as safe)
   if (ocrConfidence !== undefined && ocrConfidence < 55) {
     findings.push(
       f(
@@ -976,7 +1623,11 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
         'Low-confidence text reading',
         'The scan only read part of the label clearly (about ' + Math.round(ocrConfidence) + '% confidence). Treat these results as incomplete and consider retaking the photo.',
         'finding.low_confidence',
-        { confidence: Math.round(ocrConfidence) }
+        { confidence: Math.round(ocrConfidence) },
+        {
+          classification: 'insufficient_info',
+          evidenceSource: 'missing_data',
+        }
       )
     );
   }
@@ -987,7 +1638,12 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
         'caution',
         'Additives could not be read reliably',
         'The scan confidence was too low to trust the additive codes (E-numbers) on this label. Treat the additives list as incomplete.',
-        'finding.additives_unreliable'
+        'finding.additives_unreliable',
+        undefined,
+        {
+          classification: 'insufficient_info',
+          evidenceSource: 'missing_data',
+        }
       )
     );
   }
@@ -997,7 +1653,12 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
         'caution',
         'Ingredient list could not be read',
         'No usable ingredient section was found in this scan, so allergens could be hiding in ingredients that were missed. Check the physical label before eating.',
-        'finding.ingredients_missing'
+        'finding.ingredients_missing',
+        undefined,
+        {
+          classification: 'insufficient_info',
+          evidenceSource: 'missing_data',
+        }
       )
     );
   }
@@ -1016,7 +1677,30 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
         'Unreadable label fields: ' + remainingUnreadable.join(', '),
         'These sections could not be clearly read from the submitted photographs. Check the physical packaging before relying on this scan.',
         'finding.unreadable_fields',
-        { fields: remainingUnreadable.join(', ') }
+        { fields: remainingUnreadable.join(', ') },
+        {
+          classification: 'insufficient_info',
+          evidenceSource: 'missing_data',
+        }
+      )
+    );
+  }
+
+  const hasConflictOrInsufficient = findings.some(
+    (item) => item.level === 'danger' || item.level === 'caution'
+  );
+  if (!hasConflictOrInsufficient && label.ingredients.length > 0) {
+    findings.push(
+      f(
+        'safe',
+        'No detected conflict based on available information',
+        'No conflicts were detected with your saved allergies, diets, health preferences, nutrition goals, or custom rules based on the readable label text.',
+        'finding.no_detected_conflict',
+        undefined,
+        {
+          classification: 'no_conflict',
+          evidenceSource: 'ingredient_list',
+        }
       )
     );
   }
@@ -1145,6 +1829,35 @@ export function buildExtractedFromVision(vision: VisionExtraction): ExtractedLab
       : vision.saltGPer100g !== null
         ? vision.saltGPer100g * 400
         : nutritionFallback.sodiumMg;
+  const saturatedFatPer100g =
+    typeof vision.saturatedFatPer100g === 'number' ? vision.saturatedFatPer100g : nutritionFallback.saturatedFat;
+  const cholesterolMgPer100g =
+    typeof vision.cholesterolMgPer100g === 'number' ? vision.cholesterolMgPer100g : nutritionFallback.cholesterolMg;
+  const caloriesKcalPer100g =
+    typeof vision.caloriesKcalPer100g === 'number' ? vision.caloriesKcalPer100g : nutritionFallback.caloriesKcal;
+  const proteinPer100g =
+    typeof vision.proteinPer100g === 'number' ? vision.proteinPer100g : nutritionFallback.protein;
+  const fibrePer100g =
+    typeof vision.fibrePer100g === 'number' ? vision.fibrePer100g : nutritionFallback.fibre;
+  const calciumMgPer100g =
+    typeof vision.calciumMgPer100g === 'number' ? vision.calciumMgPer100g : nutritionFallback.calciumMg;
+  const ironMgPer100g =
+    typeof vision.ironMgPer100g === 'number' ? vision.ironMgPer100g : nutritionFallback.ironMg;
+  const potassiumMgPer100g =
+    typeof vision.potassiumMgPer100g === 'number' ? vision.potassiumMgPer100g : nutritionFallback.potassiumMg;
+  const servingSizeText =
+    typeof vision.servingSizeText === 'string' && vision.servingSizeText.trim()
+      ? vision.servingSizeText.trim()
+      : nutritionFallback.servingSizeText;
+
+  const rawDeclaredTerms = dedupePreserveOrder([
+    ...vision.declaredContains,
+    ...(declaredSection ? declaredSection.split(/[,;/]+/).map((s) => s.trim()).filter(Boolean) : []),
+  ]);
+  const rawMayTerms = dedupePreserveOrder([
+    ...vision.mayContain,
+    ...(maySection ? maySection.split(/[,;/]+/).map((s) => s.trim()).filter(Boolean) : []),
+  ]);
 
   const warnings: string[] = [];
   if (sugarPer100g === undefined && HIGH_SUGAR_TERMS.some((t) => lower.includes(t) || ingredients.some((i) => i.toLowerCase().includes(t)))) {
@@ -1177,6 +1890,8 @@ export function buildExtractedFromVision(vision: VisionExtraction): ExtractedLab
     ingredients,
     declaredContains,
     mayContain,
+    rawDeclaredTerms,
+    rawMayTerms,
     flags,
     additives,
     additivesReliable,
@@ -1186,12 +1901,22 @@ export function buildExtractedFromVision(vision: VisionExtraction): ExtractedLab
     shelfLife,
     sugarPer100g,
     sodiumMgPer100g,
+    saturatedFatPer100g,
+    cholesterolMgPer100g,
+    caloriesKcalPer100g,
+    proteinPer100g,
+    fibrePer100g,
+    calciumMgPer100g,
+    ironMgPer100g,
+    potassiumMgPer100g,
+    servingSizeText,
     warnings,
     unreadableFields,
     extractionNotes: vision.notes,
     ingredientInsights,
     unknownIngredients,
     analysisCompleteness,
+    ...(vision.detectedBarcode ? { detectedBarcode: vision.detectedBarcode } : {}),
   };
 }
 
@@ -1211,6 +1936,7 @@ export function createVisionScanResult(opts: {
 }): ScanResult {
   const extracted = buildExtractedFromVision(opts.vision);
   const { findings, verdict } = assess(extracted, opts.profile, opts.vision.confidence);
+  const nutritionalBenefits = evaluateNutritionalBenefits(extracted, opts.vision.confidence);
   const rawText = opts.vision.rawText.trim() || 'No readable text extracted from the submitted photographs.';
   return {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
@@ -1222,6 +1948,7 @@ export function createVisionScanResult(opts: {
     extracted,
     findings,
     verdict,
+    nutritionalBenefits,
     thumbUrl: opts.thumbUrls?.[0],
     thumbUrls: opts.thumbUrls,
     photoCount: opts.photoCount ?? opts.thumbUrls?.length ?? 1,
@@ -1262,7 +1989,9 @@ export function createScanResult(opts: {
       extracted.analysisCompleteness = 'partial';
     }
   }
-  const { findings, verdict } = assess(extracted, opts.profile, opts.source === 'ocr' ? opts.confidence : undefined);
+  const effectiveConfidence = opts.source === 'ocr' ? opts.confidence : undefined;
+  const { findings, verdict } = assess(extracted, opts.profile, effectiveConfidence);
+  const nutritionalBenefits = evaluateNutritionalBenefits(extracted, effectiveConfidence);
   return {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
     createdAt: new Date().toISOString(),
@@ -1273,6 +2002,7 @@ export function createScanResult(opts: {
     extracted,
     findings,
     verdict,
+    nutritionalBenefits,
     thumbUrl: opts.thumbUrl ?? opts.thumbUrls?.[0],
     thumbUrls: opts.thumbUrls,
     photoCount: opts.photoCount ?? (opts.thumbUrls?.length || (opts.thumbUrl ? 1 : undefined)),

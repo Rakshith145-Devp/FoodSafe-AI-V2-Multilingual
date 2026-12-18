@@ -40,7 +40,8 @@
       "lowClarity": "ಓದುವ ಸ್ಪಷ್ಟತೆ ಕಡಿಮೆ ಇತ್ತು ({{confidence}}%); ಓದಲಾಗದ ಭಾಗಗಳನ್ನು ನೇರವಾಗಿ ಪರಿಶೀಲಿಸಿ ಅಥವಾ ಸ್ಪಷ್ಟ ಫೋಟೋ ತೆಗೆಯಿರಿ.",
       "avoidClosing": "ಮೂಲ ಪ್ಯಾಕೇಜಿಂಗ್ ಅನ್ನು ನೇರವಾಗಿ ಪರಿಶೀಲಿಸದೆ ಈ ಉತ್ಪನ್ನವನ್ನು ತಪ್ಪಿಸುವುದು ಉತ್ತಮ.",
       "cautionClosing": "ಕಾಣಿಸದ ಅಥವಾ ಅಸ್ಪಷ್ಟ ಮಾಹಿತಿಯನ್ನು ಸುರಕ್ಷಿತವೆಂದು ಪರಿಗಣಿಸಬಾರದು—ಸೇವಿಸುವ ಮೊದಲು ಮೂಲ ಪ್ಯಾಕೆಟ್ ಪರಿಶೀಲಿಸಿ.",
-      "safeClosing": "ಸೇವಿಸುವ ಮೊದಲು ದಯವಿಟ್ಟು ಮೂಲ ಪ್ಯಾಕೆಟ್ ಅನ್ನು ಸಹ ಪರಿಶೀಲಿಸಿ."
+      "safeClosing": "ಸೇವಿಸುವ ಮೊದಲು ದಯವಿಟ್ಟು ಮೂಲ ಪ್ಯಾಕೆಟ್ ಅನ್ನು ಸಹ ಪರಿಶೀಲಿಸಿ.",
+      "nutrientConcern": "{{nutrient}} ({{value}} / 100 g) ನಿಮ್ಮ ಉಳಿಸಿದ ಪೋಷಕಾಂಶ ಗುರಿ ಅಥವಾ ಆರೋಗ್ಯ ಆದ್ಯತೆಗಾಗಿ ಗಮನ ಅಗತ್ಯವಿದೆ."
     }
   },
   "dashboard": {
@@ -80,7 +81,12 @@
   "auth": {
     "signInTitle": "FoodSafe AI ಗೆ ಸೈನ್ ಇನ್ ಮಾಡಿ",
     "registerTitle": "ನಿಮ್ಮ ಖಾತೆಯನ್ನು ರಚಿಸಿ",
+    "resetTitle": "ನಿಮ್ಮ ಪಾಸ್‌ವರ್ಡ್ ಮರುಹೊಂದಿಸಿ",
+    "updatePasswordTitle": "ಹೊಸ ಪಾಸ್‌ವರ್ಡ್ ಹೊಂದಿಸಿ",
     "subtitle": "ನಿಮ್ಮ ಅಲರ್ಜಿ ಪ್ರೊಫೈಲ್, ಭಾಷೆಯ ಆಯ್ಕೆ ಮತ್ತು ಸ್ಕ್ಯಾನ್ ಇತಿಹಾಸವನ್ನು ಈ ಸಾಧನದಲ್ಲಿ ಸುರಕ್ಷಿತವಾಗಿ ಸಂಗ್ರಹಿಸಿ.",
+    "cloudSubtitle": "ನಿಮ್ಮ ಅಲರ್ಜಿ ಪ್ರೊಫೈಲ್, ಭಾಷೆಯ ಆಯ್ಕೆ ಮತ್ತು ಸ್ಕ್ಯಾನ್ ಸಾರಾಂಶಗಳನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಬ್ಯಾಕಪ್ ಮಾಡಲು ಸೈನ್ ಇನ್ ಮಾಡಿ.",
+    "resetSubtitle": "ನಿಮ್ಮ ಖಾತೆಯ ಇಮೇಲ್ ವಿಳಾಸವನ್ನು ನಮೂದಿಸಿ; ಪಾಸ್‌ವರ್ಡ್ ಮರುಹೊಂದಿಸುವ ಲಿಂಕ್ ಕಳುಹಿಸುತ್ತೇವೆ.",
+    "updatePasswordSubtitle": "ನಿಮ್ಮ FoodSafe AI ಖಾತೆಗಾಗಿ ಹೊಸ ಪಾಸ್‌ವರ್ಡ್ ಆಯ್ಕೆಮಾಡಿ.",
     "tabSignIn": "ಸೈನ್ ಇನ್",
     "tabRegister": "ಖಾತೆ ರಚಿಸಿ",
     "nameLabel": "ಪೂರ್ಣ ಹೆಸರು",
@@ -88,9 +94,16 @@
     "emailLabel": "ಇಮೇಲ್ ವಿಳಾಸ",
     "emailPlaceholder": "you@example.com",
     "passwordLabel": "ಪಾಸ್‌ವರ್ಡ್",
+    "newPasswordLabel": "ಹೊಸ ಪಾಸ್‌ವರ್ಡ್",
+    "confirmPasswordLabel": "ಹೊಸ ಪಾಸ್‌ವರ್ಡ್ ದೃಢೀಕರಿಸಿ",
     "passwordPlaceholder": "ಕನಿಷ್ಠ 6 ಅಕ್ಷರಗಳು",
+    "forgotPasswordLink": "ಪಾಸ್‌ವರ್ಡ್ ಮರೆತಿರುವಿರಾ?",
+    "backToSignIn": "ಸೈನ್ ಇನ್‌ಗೆ ಹಿಂತಿರುಗಿ",
     "submitSignIn": "ಸೈನ್ ಇನ್ ಮಾಡಿ",
     "submitRegister": "ಖಾತೆ ರಚಿಸಿ",
+    "submitReset": "ಮರುಹೊಂದಿಸುವ ಲಿಂಕ್ ಕಳುಹಿಸಿ",
+    "submitUpdatePassword": "ಪಾಸ್‌ವರ್ಡ್ ನವೀಕರಿಸಿ",
+    "submitting": "ದಯವಿಟ್ಟು ನಿರೀಕ್ಷಿಸಿ...",
     "continueGuest": "ಖಾತೆಯಿಲ್ಲದೆ ಮುಂದುವರಿಯಿರಿ",
     "signedInAs": "{{name}} ಆಗಿ ಸೈನ್ ಇನ್ ಆಗಿದ್ದೀರಿ",
     "guestMode": "ಈ ಸಾಧನದಲ್ಲಿ ಅತಿಥಿ ಪ್ರೊಫೈಲ್ ಬಳಸಲಾಗುತ್ತಿದೆ",
@@ -99,12 +112,28 @@
     "accountSignedInToast": "ಮತ್ತೆ ಸ್ವಾಗತ, {{name}}!",
     "accountCreatedToast": "ಖಾತೆ ರಚಿಸಲಾಗಿದೆ! ಸ್ವಾಗತ, {{name}}.",
     "accountSignedOutToast": "ಸೈನ್ ಔಟ್ ಆಗಿದೆ. ನಿಮ್ಮ ಸಾಧನದ ಪ್ರೊಫೈಲ್‌ಗೆ ಹಿಂತಿರುಗಲಾಗಿದೆ.",
+    "confirmEmailSent": "ಖಾತೆ ರಚಿಸಲಾಗಿದೆ! ದೃಢೀಕರಣ ಲಿಂಕ್‌ಗಾಗಿ {{email}} ಪರಿಶೀಲಿಸಿ, ನಂತರ ಸೈನ್ ಇನ್ ಮಾಡಿ.",
+    "resendConfirmationButton": "ದೃಢೀಕರಣ ಇಮೇಲ್ ಮರುಕಳುಹಿಸಿ",
+    "resendingConfirmation": "ದೃಢೀಕರಣ ಕಳುಹಿಸಲಾಗುತ್ತಿದೆ...",
+    "resendConfirmationSent": "{{email}} ಗೆ ದೃಢೀಕರಣ ಇಮೇಲ್ ಕಳುಹಿಸಲಾಗಿದೆ. ದಯವಿಟ್ಟು ನಿಮ್ಮ ಇನ್‌ಬಾಕ್ಸ್ ಮತ್ತು ಸ್ಪ್ಯಾಮ್ ಫೋಲ್ಡರ್ ಪರಿಶೀಲಿಸಿ.",
+    "emailConfirmedToast": "ಇಮೇಲ್ ದೃಢೀಕರಿಸಲಾಗಿದೆ! ನೀವು ಈಗ ಸೈನ್ ಇನ್ ಆಗಿದ್ದೀರಿ.",
+    "resetSentNotice": "ಆ ಇಮೇಲ್‌ಗೆ ಖಾತೆ ಇದ್ದರೆ, ಪಾಸ್‌ವರ್ಡ್ ಮರುಹೊಂದಿಸುವ ಲಿಂಕ್ ಕಳುಹಿಸಲಾಗಿದೆ.",
+    "passwordUpdatedNotice": "ನಿಮ್ಮ ಪಾಸ್‌ವರ್ಡ್ ನವೀಕರಿಸಲಾಗಿದೆ.",
+    "offlineAuthNotice": "ನೀವು ಆಫ್‌ಲೈನ್‌ನಲ್ಲಿದ್ದೀರಿ. ಕ್ಲೌಡ್ ಸೈನ್-ಇನ್ ಮತ್ತು ಪಾಸ್‌ವರ್ಡ್ ಮರುಹೊಂದಿಸಲು ಇಂಟರ್ನೆಟ್ ಅಗತ್ಯವಿದೆ; ಸ್ಥಳೀಯ ಸ್ಕ್ಯಾನಿಂಗ್ ಲಭ್ಯವಿದೆ.",
+    "localDeviceFallbackNotice": "ಕ್ಲೌಡ್ ಸಿಂಕ್ ಇನ್ನೂ ಕಾನ್ಫಿಗರ್ ಆಗಿಲ್ಲ. ಇಲ್ಲಿ ರಚಿಸಲಾದ ಖಾತೆಗಳು ಈ ಸಾಧನದಲ್ಲಿ ಸ್ಥಳೀಯವಾಗಿ ಉಳಿಯುತ್ತವೆ.",
     "errors": {
       "auth_err_name": "ದಯವಿಟ್ಟು ನಿಮ್ಮ ಹೆಸರನ್ನು ನಮೂದಿಸಿ (ಕನಿಷ್ಠ 2 ಅಕ್ಷರಗಳು).",
       "auth_err_email": "ದಯವಿಟ್ಟು ಮಾನ್ಯವಾದ ಇಮೇಲ್ ವಿಳಾಸವನ್ನು ನಮೂದಿಸಿ.",
       "auth_err_password": "ಕನಿಷ್ಠ 6 ಅಕ್ಷರಗಳ ಪಾಸ್‌ವರ್ಡ್ ಅನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
-      "auth_err_exists": "ಈ ಇಮೇಲ್‌ನೊಂದಿಗೆ ಖಾತೆ ಈಗಾಗಲೇ ಈ ಸಾಧನದಲ್ಲಿದೆ. ದಯವಿಟ್ಟು ಸೈನ್ ಇನ್ ಮಾಡಿ.",
-      "auth_err_invalid_credentials": "ಇಮೇಲ್ ಅಥವಾ ಪಾಸ್‌ವರ್ಡ್ ಹೊಂದಾಣಿಕೆಯಾಗಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
+      "auth_err_password_mismatch": "ಪಾಸ್‌ವರ್ಡ್‌ಗಳು ಹೊಂದಾಣಿಕೆಯಾಗುತ್ತಿಲ್ಲ. ದಯವಿಟ್ಟು ಒಂದೇ ಪಾಸ್‌ವರ್ಡ್ ನಮೂದಿಸಿ.",
+      "auth_err_exists": "ಈ ಇಮೇಲ್‌ನೊಂದಿಗೆ ಖಾತೆ ಈಗಾಗಲೇ ಇದೆ. ದಯವಿಟ್ಟು ಸೈನ್ ಇನ್ ಮಾಡಿ.",
+      "auth_err_invalid_credentials": "ಇಮೇಲ್ ಅಥವಾ ಪಾಸ್‌ವರ್ಡ್ ಹೊಂದಾಣಿಕೆಯಾಗಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      "auth_err_email_unconfirmed": "ಸೈನ್ ಇನ್ ಮಾಡುವ ಮೊದಲು ದಯವಿಟ್ಟು ನಿಮ್ಮ ಇಮೇಲ್ ವಿಳಾಸವನ್ನು ದೃಢೀಕರಿಸಿ.",
+      "auth_err_confirmation_link_invalid": "ಈ ದೃಢೀಕರಣ ಲಿಂಕ್ ಅಮಾನ್ಯವಾಗಿದೆ ಅಥವಾ ಅವಧಿ ಮುಗಿದಿದೆ. ಹೊಸ ಲಿಂಕ್‌ಗಾಗಿ ನಿಮ್ಮ ಇಮೇಲ್ ನಮೂದಿಸಿ.",
+      "auth_err_rate_limit": "ಈಗ ಹಲವು ಪ್ರಯತ್ನಗಳಾಗಿವೆ. ದಯವಿಟ್ಟು ಸ್ವಲ್ಪ ಸಮಯದ ನಂತರ ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ.",
+      "auth_err_offline": "ಪ್ರಮಾಣೀಕರಣ ಸರ್ವರ್ ತಲುಪಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಇಂಟರ್ನೆಟ್ ಪರಿಶೀಲಿಸಿ ಅಥವಾ ಸ್ಥಳೀಯ ಮೋಡ್‌ನಲ್ಲಿ ಮುಂದುವರಿಯಿರಿ.",
+      "auth_err_cloud_required": "ಕ್ಲೌಡ್ ಪ್ರಮಾಣೀಕರಣ ಇನ್ನೂ ಕಾನ್ಫಿಗರ್ ಆಗಿಲ್ಲ.",
+      "auth_err_generic": "ಪ್ರಮಾಣೀಕರಣ ಪೂರ್ಣಗೊಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಮತ್ತೆ ಪ್ರಯತ್ನಿಸಿ."
     }
   },
   "profile": {
@@ -138,7 +167,8 @@
     },
     "health": {
       "diabetes": { "label": "ಮಧುಮೇಹ (Diabetes)", "desc": "ಪ್ರತಿ 100 ಗ್ರಾಂಗೆ ಒಟ್ಟು ಸಕ್ಕರೆಯನ್ನು ಗಮನಿಸಿ" },
-      "hypertension": { "label": "ಅಧಿಕ ರಕ್ತದೊತ್ತಡ", "desc": "ಪ್ರತಿ 100 ಗ್ರಾಂಗೆ ಉಪ್ಪು ಮತ್ತು ಸೋಡಿಯಂ ಅನ್ನು ಗಮನಿಸಿ" }
+      "hypertension": { "label": "ಅಧಿಕ ರಕ್ತದೊತ್ತಡ", "desc": "ಪ್ರತಿ 100 ಗ್ರಾಂಗೆ ಉಪ್ಪು ಮತ್ತು ಸೋಡಿಯಂ ಅನ್ನು ಗಮನಿಸಿ" },
+      "heart_disease": { "label": "ಹೃದಯ ಆರೋಗ್ಯ", "desc": "ಸ್ಯಾಚುರೇಟೆಡ್ ಕೊಬ್ಬು, ಟ್ರಾನ್ಸ್/ಹೈಡ್ರೋಜನೀಕೃತ ಕೊಬ್ಬು ಮತ್ತು ಕೊಲೆಸ್ಟ್ರಾಲ್ ಗಮನಿಸಿ" }
     }
   },
   "scan": {
@@ -271,6 +301,34 @@
       "sodiumValue": "ಸೋಡಿಯಂ ~{{value}} mg / 100 g",
       "sodiumMissing": "ಸೋಡಿಯಂ ನಮೂದಿಸಿಲ್ಲ"
     },
+    "nutritionalBenefits": {
+      "badge": "ಪೋಷಕಾಂಶ ಲಾಭಗಳು",
+      "title": "ಅಳತೆ ಮಾಡಿದ ಪೋಷಕಾಂಶ ಲಾಭಗಳು",
+      "subtitle": "ಈ ಲೇಬಲ್‌ನ ಪೋಷಕಾಂಶ ಮೌಲ್ಯಗಳಿಂದ ನೇರವಾಗಿ ದೃಢಪಡಿಸಿದ ಉಪಯುಕ್ತ ಪೋಷಕಾಂಶಗಳು.",
+      "servingContext": "ಸೇವನೆಯ ಪ್ರಮಾಣ: {{serving}}",
+      "per100gSuffix": "/ 100 g",
+      "missingDataLimitation": "ಪ್ರೋಟೀನ್, ನಾರು, ಕ್ಯಾಲ್ಸಿಯಂ, ಕಬ್ಬಿಣ ಅಥವಾ ಪೊಟ್ಯಾಸಿಯಂನಂತಹ ಉಪಯುಕ್ತ ಪೋಷಕಾಂಶಗಳ ಪ್ರಮಾಣ ಈ ಪ್ಯಾಕ್‌ನಲ್ಲಿ ಕಾಣಿಸದಿರುವುದರಿಂದ ಪೋಷಕಾಂಶ ಲಾಭಗಳನ್ನು ದೃಢಪಡಿಸಲು ಸಾಧ್ಯವಿಲ್ಲ.",
+      "lowClarityLimitation": "ಸ್ಕ್ಯಾನ್ ಓದುವ ಸ್ಪಷ್ಟತೆ ಕಡಿಮೆ ಇದ್ದ ಕಾರಣ ಪೋಷಕಾಂಶ ಸಂಖ್ಯೆಗಳು ಅಪೂರ್ಣವಾಗಿರಬಹುದು—ದಯವಿಟ್ಟು ಪ್ಯಾಕೆಟ್ ಮೇಲಿನ ಪೋಷಕಾಂಶ ಕೋಷ್ಟಕವನ್ನು ಪರಿಶೀಲಿಸಿ.",
+      "tiers": {
+        "rich": "ಗಮನಾರ್ಹ ಮೂಲ",
+        "source": "ಅಳತೆ ಮಾಡಿದ ಮೂಲ",
+        "present": "ಲಭ್ಯವಿದೆ"
+      },
+      "nutrientLabels": {
+        "protein": "ಪ್ರೋಟೀನ್",
+        "fibre": "ಆಹಾರ ನಾರು (Fibre)",
+        "calcium": "ಕ್ಯಾಲ್ಸಿಯಂ (Calcium)",
+        "iron": "ಕಬ್ಬಿಣ (Iron)",
+        "potassium": "ಪೊಟ್ಯಾಸಿಯಂ (Potassium)"
+      },
+      "roles": {
+        "protein": "ಅಂಗಾಂಶ ದುರಸ್ತಿ, ಸ್ನಾಯುಗಳ ಆರೋಗ್ಯ ಮತ್ತು ತೃಪ್ತಿಗೆ ಸಹಕರಿಸುತ್ತದೆ.",
+        "fibre": "ಜೀರ್ಣಕ್ರಿಯೆಗೆ ಮತ್ತು ಆಹಾರದ ನಂತರ ಸ್ಥಿರ ಶಕ್ತಿ ಬಿಡುಗಡೆಗೆ ನೆರವಾಗುತ್ತದೆ.",
+        "calcium": "ಸಾಮಾನ್ಯ ಮೂಳೆಗಳು, ಹಲ್ಲುಗಳು ಮತ್ತು ಸ್ನಾಯುಗಳ ಕಾರ್ಯಕ್ಕೆ ಸಹಕಾರಿ.",
+        "iron": "ರಕ್ತದಲ್ಲಿ ಸಾಮಾನ್ಯ ಆಮ್ಲಜನಕ ಸಾಗಣೆ ಮತ್ತು ಶಕ್ತಿ ಚಯಾಪಚಯಕ್ಕೆ ನೆರವಾಗುತ್ತದೆ.",
+        "potassium": "ಸಾಮಾನ್ಯ ದ್ರವ ಸಮತೋಲನ, ನರ ಸಂಕೇತ ಮತ್ತು ಸ್ನಾಯುಗಳ ಕಾರ್ಯಕ್ಕೆ ನೆರವಾಗುತ್ತದೆ."
+      }
+    },
     "packDetails": {
       "title": "ಪ್ಯಾಕ್ ವಿವರಗಳು (MRP, ತಯಾರಿಕೆ ಮತ್ತು ಶೆಲ್ಫ್ ಲೈಫ್)",
       "mrpLabel": "MRP",
@@ -308,7 +366,26 @@
     "rawTextTitle": "ಸ್ಕ್ಯಾನ್ ಮಾಡಿದ ಮೂಲ ಲೇಬಲ್ ಪಠ್ಯ",
     "rawTextSubtitle": "ನೀವು ನೇರವಾಗಿ ಪರಿಶೀಲಿಸಲು ಫೋಟೋದಿಂದ ಓದಲಾದ ಮೂಲ ಪಠ್ಯ.",
     "showRawText": "ಮೂಲ ಲೇಬಲ್ ಪಠ್ಯ ತೋರಿಸಿ",
-    "hideRawText": "ಮೂಲ ಲೇಬಲ್ ಪಠ್ಯ ಮರೆಮಾಡಿ"
+    "hideRawText": "ಮೂಲ ಲೇಬಲ್ ಪಠ್ಯ ಮರೆಮಾಡಿ",
+    "responsibleLabel": "ಕಾರಣವಾದ ಅಂಶ",
+    "evidenceLabel": "ಲೇಬಲ್ ಸಾಕ್ಷ್ಯ",
+    "sourceLabel": "ಮೂಲ",
+    "nonDiagnosticReminder": "ಇದು ನಿಮ್ಮ ಪೋಷಕಾಂಶ ಆದ್ಯತೆಗಳ ಆಧಾರದ ಮಾಹಿತಿ ಪರಿಶೀಲನೆ ಮಾತ್ರ—ವೈದ್ಯಕೀಯ ರೋಗನಿರ್ಣಯ ಅಥವಾ ಸಲಹೆಯಲ್ಲ.",
+    "classifications": {
+      "allergy_match": "ತಪ್ಪಿಸಿ (AVOID) · ಅಲರ್ಜಿ ಹೊಂದಾಣಿಕೆ",
+      "dietary_conflict": "ಎಚ್ಚರಿಕೆ (CAUTION) · ಆಹಾರ ಆದ್ಯತೆ ಘರ್ಷಣೆ",
+      "health_nutrition_concern": "ಆರೋಗ್ಯ ಗಮನ · ಲೇಬಲ್ ಮೇಲ್ವಿಚಾರಣೆ ಟಿಪ್ಪಣಿ",
+      "insufficient_info": "ಅಪೂರ್ಣ ಮಾಹಿತಿ",
+      "no_conflict": "ಯಾವುದೇ ಘರ್ಷಣೆ ಪತ್ತೆಯಾಗಿಲ್ಲ"
+    },
+    "evidenceSources": {
+      "declared_notice": "ಅಲರ್ಜಿ ಘೋಷಣಾ ಪೆಟ್ಟಿಗೆ",
+      "ingredient_list": "ಪದಾರ್ಥಗಳ ಪಟ್ಟಿ",
+      "may_contain_notice": "ಮುನ್ನೆಚ್ಚರಿಕೆ 'may contain' ಸೂಚನೆ",
+      "nutrition_table": "ಪೋಷಕಾಂಶ ಕೋಷ್ಟಕ",
+      "custom_rule": "ನಿಮ್ಮ ಕಸ್ಟಮ್ ಪ್ರೊಫೈಲ್ ನಿಯಮ",
+      "missing_data": "ಲಭ್ಯವಿಲ್ಲದ ಅಥವಾ ಓದಲಾಗದ ಲೇಬಲ್ ಮಾಹಿತಿ"
+    }
   },
   "history": {
     "title": "ಸ್ಕ್ಯಾನ್ ಇತಿಹಾಸ",
@@ -406,7 +483,33 @@
     "unreadable_fields_title": "ಓದಲಾಗದ ವಿಭಾಗಗಳು: {{fields}}",
     "unreadable_fields_detail": "ಸಲ್ಲಿಸಿದ ಫೋಟೋಗಳಲ್ಲಿ ಈ ಭಾಗಗಳು ಸ್ಪಷ್ಟವಾಗಿ ಕಾಣಿಸಲಿಲ್ಲ. ದಯವಿಟ್ಟು ಪ್ಯಾಕೇಜಿಂಗ್ ಅನ್ನು ನೇರವಾಗಿ ಪರಿಶೀಲಿಸಿ.",
     "not_guarantee_title": "ಸಹಾಯಕ ಮಾರ್ಗದರ್ಶಿ, ಖಾತ್ರಿಯಲ್ಲ",
-    "not_guarantee_detail": "ಫಲಿತಾಂಶಗಳು ಫೋಟೋಗಳಲ್ಲಿ ಓದಲಾದ ಮಾಹಿತಿಯ ಮೇಲೆ ಮಾತ್ರ ಆಧಾರಿತವಾಗಿವೆ. ಸೇವಿಸುವ ಮೊದಲು ಯಾವಾಗಲೂ ಪ್ಯಾಕೆಟ್ ಪರಿಶೀಲಿಸಿ."
+    "not_guarantee_detail": "ಫಲಿತಾಂಶಗಳು ಫೋಟೋಗಳಲ್ಲಿ ಓದಲಾದ ಮಾಹಿತಿಯ ಮೇಲೆ ಮಾತ್ರ ಆಧಾರಿತವಾಗಿವೆ. ಸೇವಿಸುವ ಮೊದಲು ಯಾವಾಗಲೂ ಪ್ಯಾಕೆಟ್ ಪರಿಶೀಲಿಸಿ.",
+    "ext_allergy_confirmed_title": "ಅಲರ್ಜಿ ಹೊಂದಾಣಿಕೆ ({{allergy}}): {{items}}",
+    "ext_allergy_confirmed_detail": "\"{{items}}\" ಪತ್ತೆಯಾಗಿದೆ, ಇದು ನಿಮ್ಮ ಉಳಿಸಿದ {{allergy}} ಅಲರ್ಜಿ ಪ್ರೊಫೈಲ್‌ಗೆ ಹೊಂದಾಣಿಕೆಯಾಗುತ್ತದೆ. ಈ ಉತ್ಪನ್ನವನ್ನು ತಪ್ಪಿಸಿ.",
+    "ext_allergy_precautionary_title": "ಮುನ್ನೆಚ್ಚರಿಕೆ ಸೂಚನೆ ({{allergy}}): {{notice}}",
+    "ext_allergy_precautionary_detail": "ಪ್ಯಾಕೇಜಿಂಗ್‌ನಲ್ಲಿ {{allergy}} ಕುರಿತು ಅಲ್ಪಪ್ರಮಾಣದ ಸೂಚನೆ (\"{{notice}}\") ಇದೆ. ಸೇವಿಸುವ ಮೊದಲು ತಯಾರಕರನ್ನು ಪರಿಶೀಲಿಸಿ.",
+    "ext_diet_conflict_title": "ಆಹಾರ ಆದ್ಯತೆ ({{diet}}): {{items}}",
+    "ext_diet_conflict_detail": "ಪಟ್ಟಿಮಾಡಿದ ಪದಾರ್ಥ(ಗಳು) \"{{items}}\" ನಿಮ್ಮ {{diet}} ಆದ್ಯತೆಗೆ ವಿರುದ್ಧವಾಗಿವೆ.",
+    "missing_nutrient_title": "ಅಪೂರ್ಣ ಮಾಹಿತಿ: {{nutrient}} ಕಾಣಿಸುತ್ತಿಲ್ಲ ({{rule}})",
+    "missing_nutrient_detail": "ನಿಮ್ಮ \"{{rule}}\" ಪರಿಶೀಲನೆಗೆ ಪ್ರತಿ 100 ಗ್ರಾಂ {{nutrient}} ಮೌಲ್ಯ ಕಂಡುಬಂದಿಲ್ಲ. ಮಾಹಿತಿ ಇಲ್ಲದಿರುವುದು ಸುರಕ್ಷತೆಯ ಪುರಾವೆಯಲ್ಲ—ಪ್ಯಾಕೆಟ್ ಪೋಷಕಾಂಶ ಪಟ್ಟಿ ನೋಡಿ.",
+    "nutrition_goal_exceeded_title": "ಪೋಷಕಾಂಶ ಗುರಿ ({{nutrient}}): {{value}} {{unit}} / 100 g",
+    "nutrition_goal_exceeded_detail": "ಲೇಬಲ್ {{value}} {{unit}}/100 g ತೋರಿಸುತ್ತದೆ (ನಿಮ್ಮ ಆದ್ಯತೆ {{operator}} {{threshold}} {{unit}}/100 g).",
+    "health_trans_fat_title": "ಹೃದಯ ಗಮನ: ಹೈಡ್ರೋಜನೀಕೃತ ಅಥವಾ ಟ್ರಾನ್ಸ್-ಫ್ಯಾಟ್ ಮೂಲ ({{items}})",
+    "health_trans_fat_detail": "\"{{items}}\" ಪದಾರ್ಥಗಳು ನಿಮ್ಮ ಹೃದಯ ಆರೋಗ್ಯ ಗಮನ ಆದ್ಯತೆಗೆ ಸಂಬಂಧಿಸಿದ ಸ್ಯಾಚುರೇಟೆಡ್ ಅಥವಾ ಟ್ರಾನ್ಸ್ ಕೊಬ್ಬನ್ನು ಒಳಗೊಂಡಿರಬಹುದು.",
+    "health_sat_fat_high_title": "ಸ್ಯಾಚುರೇಟೆಡ್ ಕೊಬ್ಬು ಗಮನ: {{value}} g / 100 g",
+    "health_sat_fat_high_detail": "ಸ್ಯಾಚುರೇಟೆಡ್ ಕೊಬ್ಬು ({{value}} g/100 g) ನಿಮ್ಮ ಹೃದಯ ಆರೋಗ್ಯ ಗಮನ ಮಿತಿ 5 g/100 g ಗಿಂತ ಹೆಚ್ಚಾಗಿದೆ.",
+    "health_cholesterol_high_title": "ಕೊಲೆಸ್ಟ್ರಾಲ್ ಗಮನ: {{value}} mg / 100 g",
+    "health_cholesterol_high_detail": "ಕೊಲೆಸ್ಟ್ರಾಲ್ ({{value}} mg/100 g) ನಿಮ್ಮ ಕೊಲೆಸ್ಟ್ರಾಲ್ ಗಮನ ಮಿತಿ 20 mg/100 g ಗಿಂತ ಹೆಚ್ಚಾಗಿದೆ.",
+    "custom_avoid_match_title": "{{name}}: ತಪ್ಪಿಸಬೇಕಾದ ಪದಾರ್ಥ ಪತ್ತೆ ({{items}})",
+    "custom_avoid_match_detail": "ನಿಮ್ಮ ಕಸ್ಟಮ್ ನಿಯಮ \"{{name}}\" ಪ್ರಕಾರ \"{{items}}\" ಅನ್ನು ತಪ್ಪಿಸಲು ಗುರುತಿಸಲಾಗಿದೆ.",
+    "custom_may_contain_match_title": "{{name}}: ಮುನ್ನೆಚ್ಚರಿಕೆ ಸೂಚನೆ ({{notice}})",
+    "custom_may_contain_match_detail": "ಪ್ಯಾಕೇಜಿಂಗ್‌ನಲ್ಲಿ ನಿಮ್ಮ ಕಸ್ಟಮ್ ನಿಯಮ \"{{name}}\" ಗೆ ಹೊಂದಾಣಿಕೆಯಾಗುವ \"{{notice}}\" ಉಲ್ಲೇಖವಿದೆ.",
+    "custom_nutrient_match_title": "{{name}}: {{nutrient}} ಪ್ರಮಾಣ {{value}} {{unit}} / 100 g",
+    "custom_nutrient_match_detail": "ನಿಮ್ಮ ಕಸ್ಟಮ್ ನಿಯಮ \"{{name}}\" {{nutrient}} ({{operator}} {{threshold}} {{unit}}/100 g) ಪರಿಶೀಲಿಸುತ್ತದೆ; ಲೇಬಲ್ {{value}} {{unit}}/100 g ತೋರಿಸುತ್ತದೆ.",
+    "custom_preferred_match_title": "{{name}}: ಆದ್ಯತೆಯ ಪದಾರ್ಥ ಕಂಡುಬಂದಿದೆ ({{items}})",
+    "custom_preferred_match_detail": "ನಿಮ್ಮ ನಿಯಮ \"{{name}}\" ನಿಂದ ಆದ್ಯತೆಯ ಪದಾರ್ಥ(ಗಳು) \"{{items}}\" ಕಂಡುಬಂದಿವೆ (ಇದು ಎಚ್ಚರಿಕೆಗಳನ್ನು ರದ್ದುಗೊಳಿಸುವುದಿಲ್ಲ).",
+    "no_detected_conflict_title": "ಲಭ್ಯವಿರುವ ಮಾಹಿತಿಯ ಆಧಾರದ ಮೇಲೆ ಯಾವುದೇ ಘರ್ಷಣೆ ಪತ್ತೆಯಾಗಿಲ್ಲ",
+    "no_detected_conflict_detail": "ಓದಲಾದ ಲೇಬಲ್ ಭಾಗಗಳಲ್ಲಿ ನಿಮ್ಮ ಅಲರ್ಜಿ, ಆಹಾರ ಪದ್ಧತಿ, ಆರೋಗ್ಯ ಗಮನ ಅಥವಾ ಕಸ್ಟಮ್ ನಿಯಮಗಳೊಂದಿಗೆ ಯಾವುದೇ ಘರ್ಷಣೆ ಕಂಡುಬಂದಿಲ್ಲ."
   },
   "ambiguous": {
     "lecithin": "Lecithin ಹೆಚ್ಚಾಗಿ ಸೋಯಾದಿಂದ ತಯಾರಿಸಲಾಗುತ್ತದೆ, ಆದರೆ sunflower ಅಥವಾ rapeseed ಮೂಲವೂ ಇರಬಹುದು. ಇಲ್ಲಿ ಮೂಲವನ್ನು ನಮೂದಿಸಿಲ್ಲ.",
@@ -512,7 +615,8 @@
     "syncConsentDisabled": "ಸ್ಥಳೀಯ-ಮಾತ್ರ ಸಂಗ್ರಹಣೆ (ಸ್ವಯಂ-ಸಿಂಕ್ ಆಫ್)",
     "pausedWithQueue": "{{count}} ಸ್ಕ್ಯಾನ್ ಸಾರಾಂಶ(ಗಳು) ಸ್ಥಳೀಯವಾಗಿ ಸರದಿಯಲ್ಲಿವೆ — ಆನ್‌ಲೈನ್ ಮೋಡ್ ಮರುಸ್ಥಾಪನೆಯಾಗುವವರೆಗೆ ಸಿಂಕ್ ವಿರಾಮದಲ್ಲಿದೆ.",
     "pausedNoQueue": "ಸ್ವಯಂ-ಸಿಂಕ್ ಆದ್ಯತೆ ಉಳಿಸಲಾಗಿದೆ ಮತ್ತು ಸ್ಥಳೀಯ-ಮಾತ್ರ ಅಥವಾ ಆಫ್‌ಲೈನ್ ಮೋಡ್‌ನಲ್ಲಿ ವಿರಾಮದಲ್ಲಿದೆ.",
-    "syncConflictNote": "{{count}} ದಾಖಲೆಗೆ ಸರ್ವರ್‌ನಲ್ಲಿ ಹೊಸ ಆವೃತ್ತಿ ಇತ್ತು; ನಿಮ್ಮ ಸ್ಥಳೀಯ ಪ್ರತಿಯನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲಾಗಿದೆ."
+    "syncConflictNote": "{{count}} ದಾಖಲೆಗೆ ಸರ್ವರ್‌ನಲ್ಲಿ ಹೊಸ ಆವೃತ್ತಿ ಇತ್ತು; ನಿಮ್ಮ ಸ್ಥಳೀಯ ಪ್ರತಿಯನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಉಳಿಸಲಾಗಿದೆ.",
+    "signInToSyncToast": "ನಿಮ್ಮ ಉಳಿಸಿದ ಸ್ಕ್ಯಾನ್‌ಗಳನ್ನು ಕ್ಲೌಡ್‌ನೊಂದಿಗೆ ಸಿಂಕ್ ಮಾಡಲು ಸೈನ್ ಇನ್ ಮಾಡಿ."
   },
   "pwa": {
     "installButton": "ಆ್ಯಪ್ ಇನ್‌ಸ್ಟಾಲ್ ಮಾಡಿ",
@@ -634,19 +738,53 @@
     "title": "Open Food Facts ಬಾರ್‌ಕೋಡ್ ಹುಡುಕಾಟ (ಪೂರಕ ಮಾಹಿತಿ)",
     "subtitle": "ನಿಮ್ಮ ಪ್ಯಾಕ್ ಸ್ಕ್ಯಾನ್ ಅನ್ನು ಬದಲಾಯಿಸದೆ ಬಾರ್‌ಕೋಡ್ ಮೂಲಕ ಪೂರಕ ಉತ್ಪನ್ನ ಮಾಹಿತಿಯನ್ನು ನೋಡಿ.",
     "scanCardTitle": "ಉತ್ಪನ್ನ ಬಾರ್‌ಕೋಡ್ ಮೂಲಕ ಹುಡುಕಿ (Open Food Facts)",
-    "scanCardSubtitle": "ನಿಮ್ಮ ಪ್ರೊಫೈಲ್ ಜೊತೆಗೆ ಸಮುದಾಯದ ಉತ್ಪನ್ನ ಮಾಹಿತಿಯನ್ನು ಪರಿಶೀಲಿಸಲು 8–14 ಅಂಕಿಯ EAN/UPC ಬಾರ್‌ಕೋಡ್ ನಮೂದಿಸಿ.",
+    "scanCardSubtitle": "ನಿಮ್ಮ ಪ್ರೊಫೈಲ್ ಜೊತೆಗೆ ಸಮುದಾಯದ ಉತ್ಪನ್ನ ಮಾಹಿತಿಯನ್ನು ಪರಿಶೀಲಿಸಲು 8–14 ಅಂಕಿಯ EAN/UPC ಬಾರ್‌ಕೋಡ್ ನಮೂದಿಸಿ ಅಥವಾ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.",
     "placeholder": "ಬಾರ್‌ಕೋಡ್ ನಮೂದಿಸಿ (ಉದಾ. 8901063092600)",
     "fetchButton": "ಬಾರ್‌ಕೋಡ್ ಹುಡುಕಿ",
     "lookupAndCheck": "ಬಾರ್‌ಕೋಡ್ ಪರಿಶೀಲಿಸಿ",
+    "scanWithCamera": "ಬಾರ್‌ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ",
+    "scannerModalTitle": "ಉತ್ಪನ್ನ ಬಾರ್‌ಕೋಡ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ",
+    "scannerModalHint": "ಪ್ಯಾಕೆಟ್ ಮೇಲಿನ EAN/UPC ಬಾರ್‌ಕೋಡ್ ಕಡೆಗೆ ಕ್ಯಾಮೆರಾವನ್ನು ಸ್ಥಿರವಾಗಿ ಹಿಡಿಯಿರಿ. ಉತ್ತಮ ಬೆಳಕಿನಲ್ಲಿ ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಪತ್ತೆಯಾಗುತ್ತದೆ.",
+    "scannerStarting": "ಕ್ಯಾಮೆರಾ ಪ್ರಾರಂಭವಾಗುತ್ತಿದೆ...",
+    "cameraUnavailable": "ಈ ಬ್ರೌಸರ್‌ನಲ್ಲಿ ಕ್ಯಾಮೆರಾ ಬಾರ್‌ಕೋಡ್ ಸ್ಕ್ಯಾನಿಂಗ್ ಲಭ್ಯವಿಲ್ಲ. ಬಾರ್‌ಕೋಡ್ ಸಂಖ್ಯೆಗಳನ್ನು ಕೈಯಾರೆ ನಮೂದಿಸಿ.",
+    "cameraPermissionError": "ಕ್ಯಾಮೆರಾ ಪ್ರವೇಶಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಕ್ಯಾಮೆರಾ ಅನುಮತಿ ನೀಡಿ ಅಥವಾ ಬಾರ್‌ಕೋಡ್ ಸಂಖ್ಯೆಗಳನ್ನು ಕೈಯಾರೆ ನಮೂದಿಸಿ.",
     "loading": "ಹುಡುಕುತ್ತಿದೆ...",
     "offlineNote": "ಬಾರ್‌ಕೋಡ್ ಹುಡುಕಾಟಕ್ಕೆ ಇಂಟರ್ನೆಟ್ ಸಂಪರ್ಕ ಅಗತ್ಯವಿದೆ.",
     "lookupFailed": "Open Food Facts ದಾಖಲೆಯನ್ನು ಲೋಡ್ ಮಾಡಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ.",
+    "notFoundAutoFallback": "Open Food Facts ನಲ್ಲಿ ಈ ಬಾರ್‌ಕೋಡ್ ಕಂಡುಬಂದಿಲ್ಲ—ಬದಲಾಗಿ OCR ಮೂಲಕ ನಿಮ್ಮ ಲೇಬಲ್ ಫೋಟೋಗಳನ್ನು ಓದಲಾಗುತ್ತಿದೆ.",
+    "errorAutoFallback": "Open Food Facts ಸದ್ಯಕ್ಕೆ ಲಭ್ಯವಿರಲಿಲ್ಲ—ಬದಲಾಗಿ OCR ಮೂಲಕ ನಿಮ್ಮ ಲೇಬಲ್ ಫೋಟೋಗಳನ್ನು ಓದಲಾಗುತ್ತಿದೆ.",
+    "notFoundScanLabelHint": "ಆ ಬಾರ್‌ಕೋಡ್‌ಗೆ Open Food Facts ದಾಖಲೆ ಕಂಡುಬಂದಿಲ್ಲ. ಬದಲಾಗಿ ಮೇಲೆ ಪದಾರ್ಥಗಳು ಮತ್ತು ಪೋಷಕಾಂಶ ಲೇಬಲ್ ಫೋಟೋಗಳನ್ನು ತೆಗೆಯಿರಿ ಅಥವಾ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.",
     "unnamed": "ಉತ್ಪನ್ನ ದಾಖಲೆ",
     "viewRecord": "Open Food Facts ಪುಟ",
+    "categoriesLabel": "ವರ್ಗಗಳು:",
     "ingredientsLabel": "ಪಟ್ಟಿ ಮಾಡಲಾದ ಪದಾರ್ಥಗಳು:",
     "allergensLabel": "ಅಲರ್ಜಿ ಟ್ಯಾಗ್‌ಗಳು:",
     "additivesLabel": "ಸೇರ್ಪಡೆಗಳು:",
     "nutritionLabel": "ಪೋಷಕಾಂಶ (100 ಗ್ರಾಂ):",
+    "crossCheckTitle": "ಸ್ಕ್ಯಾನ್ ಮಾಡಿದ ಲೇಬಲ್‌ನೊಂದಿಗೆ ಹೋಲಿಕೆ",
+    "offOnlyAllergensLabel": "ಹೆಚ್ಚುವರಿ Open Food Facts ಅಲರ್ಜಿ/ಟ್ರೇಸ್ ಟ್ಯಾಗ್‌ಗಳು:",
+    "labelOnlyAllergensLabel": "ನಿಮ್ಮ ಲೇಬಲ್‌ನಲ್ಲಿ ಕಂಡುಬಂದ ಆದರೆ Open Food Facts ನಲ್ಲಿಲ್ಲದ ಅಲರ್ಜಿ ಪದಗಳು:",
+    "verifyPhysicalPackPrompt": "ಈ ವರದಿಯು ಸಮುದಾಯ ಬಾರ್‌ಕೋಡ್ ಡೇಟಾವನ್ನು ಮಾತ್ರ ಬಳಸುತ್ತದೆ—ಅವಧಿ ದಿನಾಂಕ ಮತ್ತು ಪ್ಯಾಕ್ ವಿವರಗಳನ್ನು ದೃಢೀಕರಿಸಲು ಮೂಲ ಲೇಬಲ್ ಫೋಟೋಗಳನ್ನು ಸ್ಕ್ಯಾನ್ ಮಾಡಿ.",
+    "scanPackLabelCta": "ಪ್ಯಾಕ್ ಲೇಬಲ್ ಸ್ಕ್ಯಾನ್ ಮಾಡಿ",
+    "identity": {
+      "verified_barcode": "ದೃಢೀಕೃತ ಬಾರ್‌ಕೋಡ್ ಹೊಂದಾಣಿಕೆ",
+      "name_partial": "ಭಾಗಶಃ ಉತ್ಪನ್ನ ಹೊಂದಾಣಿಕೆ",
+      "mismatch_warning": "ಉತ್ಪನ್ನ ಹೊಂದಾಣಿಕೆ ಪರಿಶೀಲಿಸಿ",
+      "no_label_comparison": "ಬಾರ್‌ಕೋಡ್ ದಾಖಲೆ ಮಾತ್ರ"
+    },
+    "metrics": {
+      "sugar": "ಸಕ್ಕರೆ",
+      "sodium": "ಸೋಡಿಯಂ",
+      "saturated_fat": "ಸ್ಯಾಚುರೇಟೆಡ್ ಕೊಬ್ಬು",
+      "protein": "ಪ್ರೋಟೀನ್",
+      "fibre": "ಆಹಾರ ನಾರು"
+    },
+    "compStatus": {
+      "match": "ಹೊಂದಾಣಿಕೆಯಾಗುತ್ತದೆ",
+      "differs": "ಭಿನ್ನವಾಗಿದೆ (ಲೇಬಲ್ ಪ್ರಮುಖ)",
+      "label_only": "ಲೇಬಲ್‌ನಲ್ಲಿ ಮಾತ್ರ",
+      "off_only_supplement": "Open Food Facts ಪೂರಕ"
+    },
     "attributionNotice": "Open Food Facts ನಿಂದ ಪೂರಕ ಡೇಟಾವನ್ನು ಒಳಗೊಂಡಿದೆ (Open Database License - ODbL ಅಡಿಯಲ್ಲಿ ಲಭ್ಯ; ಚಿತ್ರಗಳು CC-BY-SA). ಯಾವಾಗಲೂ ಮೂಲ ಪ್ಯಾಕ್ ಪರಿಶೀಲಿಸಿ."
   },
   "compare": {
@@ -687,5 +825,138 @@
     "ingredientsDiffTitle": "ಪದಾರ್ಥಗಳ ಹೋಲಿಕೆ ಮತ್ತು ವ್ಯತ್ಯಾಸಗಳು",
     "sharedIngredientsTitle": "ಸಮಾನ ಪದಾರ್ಥಗಳು ({{count}})",
     "onlyInTitle": "{{name}} ನಲ್ಲಿ ಮಾತ್ರ"
+  },
+  "profileBuilder": {
+    "categoryATitle": "ಅಲರ್ಜಿಗಳು",
+    "categoryASubtitle": "ಆಯ್ದ ಅಲರ್ಜಿಕಾರಕಗಳನ್ನು ಘೋಷಿಸುವ ಅಥವಾ ಹೊಂದಿರುವ ಉತ್ಪನ್ನಗಳನ್ನು AVOID ಎಂದು ಗುರುತಿಸಲಾಗುತ್ತದೆ. ಹಾಲಿನ ಅಲರ್ಜಿಯನ್ನು ಲ್ಯಾಕ್ಟೋಸ್ ಅಸಹಿಷ್ಣುತೆಯಿಂದ ಪ್ರತ್ಯೇಕವಾಗಿಡಲಾಗಿದೆ.",
+    "categoryBTitle": "ಆಹಾರ ಆದ್ಯತೆಗಳು",
+    "categoryBSubtitle": "ಈ ಆದ್ಯತೆಗಳಿಗೆ ವಿರುದ್ಧವಾದ ಉತ್ಪನ್ನಗಳನ್ನು CAUTION ಎಂದು ಗುರುತಿಸಲಾಗುತ್ತದೆ.",
+    "categoryCTitle": "ಆರೋಗ್ಯ ಗಮನ",
+    "categoryCSubtitle": "ಸಕ್ಕರೆ, ಸೋಡಿಯಂ, ಸ್ಯಾಚುರೇಟೆಡ್ ಕೊಬ್ಬು, ಟ್ರಾನ್ಸ್ ಕೊಬ್ಬು ಮತ್ತು ಕೊಲೆಸ್ಟ್ರಾಲ್ ಗಮನಿಸಲು ಮಾಹಿತಿ ನಿಯಮಗಳು ಮಾತ್ರ—ಇವು ವೈದ್ಯಕೀಯ ರೋಗನಿರ್ಣಯವಲ್ಲ.",
+    "categoryDTitle": "ಪೋಷಕಾಂಶ ಗುರಿಗಳು",
+    "categoryDSubtitle": "ಪ್ರತಿ 100 ಗ್ರಾಂ ಪೋಷಕಾಂಶಗಳನ್ನು ಗಮನಿಸಿ.",
+    "addCustomAllergy": "ಕಸ್ಟಮ್ ಅಲರ್ಜಿ ಸೇರಿಸಿ",
+    "addCustomDiet": "ಕಸ್ಟಮ್ ಆಹಾರ ನಿಯಮ ಸೇರಿಸಿ",
+    "addCustomHealth": "ಕಸ್ಟಮ್ ಆರೋಗ್ಯ ನಿಯಮ ಸೇರಿಸಿ",
+    "addCustomGoal": "ಕಸ್ಟಮ್ ಗುರಿ ಸೇರಿಸಿ",
+    "unifiedCustomTitle": "ಕಸ್ಟಮ್ ಆದ್ಯತೆ ಅಥವಾ ಆರೋಗ್ಯ ನಿಯಮ",
+    "unifiedCustomSubtitle": "ಮೇಲಿನ ಯಾವುದೇ ವಿಭಾಗಕ್ಕೆ ನಿಮ್ಮ ಸ್ವಂತ ಅಲರ್ಜಿ, ಆಹಾರ ಆದ್ಯತೆ ಅಥವಾ ಆರೋಗ್ಯ ಗಮನ ನಿಯಮವನ್ನು ಸೇರಿಸಿ.",
+    "addCustomUnified": "ಕಸ್ಟಮ್ ಸೇರಿಸಿ",
+    "customEntriesHeading": "ಕಸ್ಟಮ್ ನಮೂದುಗಳು ({{count}})",
+    "customBadge": "ಕಸ್ಟಮ್ ನಿಯಮ",
+    "avoidLabel": "ತಪ್ಪಿಸಿ",
+    "preferLabel": "ಆದ್ಯತೆ",
+    "nutrientsLabel": "ಪೋಷಕಾಂಶಗಳು",
+    "editEntry": "ಕಸ್ಟಮ್ ನಮೂದು ತಿದ್ದುಪಡಿ ಮಾಡಿ",
+    "deleteEntry": "ಕಸ್ಟಮ್ ನಮೂದು ಅಳಿಸಿ",
+    "nonDiagnosticNotice": "ಆರೋಗ್ಯ ಗಮನ ನಿಯಮಗಳು ಲೇಬಲ್ ಮೇಲಿನ ಪೋಷಕಾಂಶ ಮತ್ತು ಪದಾರ್ಥಗಳನ್ನು ಗಮನಿಸಲು ಮಾಹಿತಿ ಸಹಾಯಕ್ಕಾಗಿ ಮಾತ್ರ—ಇವು ವೈದ್ಯಕೀಯ ರೋಗನಿರ್ಣಯ ಅಥವಾ ಚಿಕಿತ್ಸಾ ಸಲಹೆಯಲ್ಲ.",
+    "classificationsGuideTitle": "ಸ್ಕ್ಯಾನ್ ಫಲಿತಾಂಶಗಳನ್ನು ಹೇಗೆ ವರ್ಗೀಕರಿಸಲಾಗುತ್ತದೆ",
+    "classificationsGuideSubtitle": "ಪ್ರತಿ ಸ್ಕ್ಯಾನ್ ಈ ಐದು ಫಲಿತಾಂಶಗಳನ್ನು ಸ್ಪಷ್ಟವಾಗಿ ಪ್ರತ್ಯೇಕಿಸುತ್ತದೆ ಮತ್ತು ಕಾಣಿಸದ ಮಾಹಿತಿಯನ್ನು ಸುರಕ್ಷಿತವೆಂದು ಭಾವಿಸುವುದಿಲ್ಲ.",
+    "operatorLabel": "ಹೋಲಿಕೆ ನಿಯಮ",
+    "operatorMax": "ಗರಿಷ್ಠ ಮಿತಿ (max)",
+    "operatorMin": "ಕನಿಷ್ಠ ಗುರಿ (min)",
+    "operatorMaxShort": "≤",
+    "operatorMinShort": "≥",
+    "thresholdLabel": "ಗುರಿ ಮೌಲ್ಯ",
+    "createCustomTitle": "ಕಸ್ಟಮ್ ಪ್ರೊಫೈಲ್ ನಿಯಮ ರಚಿಸಿ",
+    "editCustomTitle": "ಕಸ್ಟಮ್ ಪ್ರೊಫೈಲ್ ನಿಯಮ ತಿದ್ದುಪಡಿ ಮಾಡಿ",
+    "customBuilderSubtitle": "ಕಸ್ಟಮ್ ಅಲರ್ಜಿ, ಆಹಾರ ಆದ್ಯತೆ ಅಥವಾ ಆರೋಗ್ಯ ಗಮನ ನಿಯಮವನ್ನು ಹೆಸರಿನಿಂದ ಉಳಿಸಿ ಮತ್ತು ಯಾವ ವಿಭಾಗಕ್ಕೆ ಸೇರಿಸಬೇಕೆಂದು ಆರಿಸಿ.",
+    "entryNameLabel": "ನಮೂದಿನ ಹೆಸರು",
+    "entryNamePlaceholder": "ಉದಾ. ಎಳ್ಳು ಅಲರ್ಜಿ, ಜೈನ ಆಹಾರ, ಅಥವಾ ಹೆಚ್ಚು ಕೊಲೆಸ್ಟ್ರಾಲ್",
+    "entryCategoryLabel": "ವಿಭಾಗಕ್ಕೆ ಸೇರಿಸಿ",
+    "categories": {
+      "allergy": "ಅಲರ್ಜಿ",
+      "diet": "ಆಹಾರ ಆದ್ಯತೆ",
+      "health_condition": "ಆರೋಗ್ಯ ಗಮನ",
+      "nutrition_goal": "ಆರೋಗ್ಯ ಗಮನ (ಹಳೆಯದು)"
+    },
+    "avoidIngredientsLabel": "ತಪ್ಪಿಸಬೇಕಾದ ಪದಾರ್ಥಗಳು (ಐಚ್ಛಿಕ)",
+    "avoidIngredientsPlaceholder": "ಉದಾ. sesame, tahini, gingelly oil",
+    "commaSeparatedHint": "ಹಲವು ಪದಗಳನ್ನು ಅಲ್ಪವಿರಾಮ (,) ಅಥವಾ ಹೊಸ ಸಾಲಿನಿಂದ ಪ್ರತ್ಯೇಕಿಸಿ.",
+    "preferredIngredientsLabel": "ಆದ್ಯತೆಯ ಪದಾರ್ಥಗಳು (ಐಚ್ಛಿಕ)",
+    "preferredIngredientsPlaceholder": "ಉದಾ. whole wheat, oats, olive oil",
+    "nutrientsToMonitorLabel": "ಗಮನಿಸಬೇಕಾದ ಪೋಷಕಾಂಶಗಳು (ಐಚ್ಛಿಕ, ಪ್ರತಿ 100 ಗ್ರಾಂ)",
+    "addNutrientRule": "ನಿಯಮ ಸೇರಿಸಿ",
+    "removeRule": "ತೆಗೆಯಿರಿ",
+    "notesLabel": "ವೈಯಕ್ತಿಕ ಟಿಪ್ಪಣಿ (ಐಚ್ಛಿಕ)",
+    "notesPlaceholder": "ನಿಮ್ಮ ಸ್ವಂತ ಜ್ಞಾಪನೆ (ಬಾಹ್ಯ AI ಗೆ ಕಳುಹಿಸಲಾಗುವುದಿಲ್ಲ).",
+    "notesPrivateHint": "ನಿಮ್ಮ ಪ್ರೊಫೈಲ್‌ನಲ್ಲಿ ಮಾತ್ರ ಖಾಸಗಿಯಾಗಿ ಉಳಿಯುತ್ತದೆ; AI ವಿವರಣೆ ವಿನಂತಿಯ ಮೊದಲು ತೆಗೆದುಹಾಕಲಾಗುತ್ತದೆ.",
+    "cancel": "ರದ್ದುಮಾಡಿ",
+    "saveNewEntry": "ಕಸ್ಟಮ್ ನಿಯಮ ಉಳಿಸಿ",
+    "saveEntryChanges": "ಕಸ್ಟಮ್ ನಿಯಮ ನವೀಕರಿಸಿ",
+    "invalidThresholdError": "ಪೋಷಕಾಂಶ ಗುರಿಗೆ ಮಾನ್ಯವಾದ ಋಣಾತ್ಮಕವಲ್ಲದ ಸಂಖ್ಯೆಯನ್ನು ನಮೂದಿಸಿ.",
+    "nameRequiredError": "ದಯವಿಟ್ಟು ಈ ಕಸ್ಟಮ್ ನಿಯಮಕ್ಕೆ ಹೆಸರನ್ನು ನಮೂದಿಸಿ.",
+    "nameOnlyHint": "ಕೇವಲ ಹೆಸರಿನಿಂದಲೂ ಉಳಿಸಬಹುದು—ಎಳ್ಳು (Sesame), ಮೊಟ್ಟೆ, ಜೈನ ಆಹಾರ ಅಥವಾ ಹೆಚ್ಚು ಕೊಲೆಸ್ಟ್ರಾಲ್ ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಗುರುತಿಸಲ್ಪಡುತ್ತವೆ.",
+    "duplicateEntryError": "ಈ ವರ್ಗದಲ್ಲಿ ಇದೇ ಹೆಸರಿನ ನಮೂದು ಈಗಾಗಲೇ ಇದೆ.",
+    "ruleContentRequiredError": "ಕನಿಷ್ಠ ಒಂದು ತಪ್ಪಿಸಬೇಕಾದ ಪದಾರ್ಥ, ಆದ್ಯತೆಯ ಪದಾರ್ಥ ಅಥವಾ ಪೋಷಕಾಂಶ ನಿಯಮವನ್ನು ಸೇರಿಸಿ.",
+    "goalsCountBadge_one": "{{count}} ಪೋಷಕಾಂಶ ಗುರಿ",
+    "goalsCountBadge_other": "{{count}} ಪೋಷಕಾಂಶ ಗುರಿಗಳು",
+    "goalsSummaryLabel": "ಪೋಷಕಾಂಶ ಗುರಿಗಳು",
+    "customSummaryLabel": "ಕಸ್ಟಮ್ ನಿಯಮಗಳು",
+    "allergies": {
+      "peanuts": "ಕಡಲೆಕಾಯಿ (ಶೇಂಗಾ)",
+      "tree_nuts": "ಮರದ ಬೀಜಗಳು (Tree nuts)",
+      "milk": "ಹಾಲು (ಡೈರಿ)",
+      "lactose": "ಲ್ಯಾಕ್ಟೋಸ್",
+      "soy": "ಸೋಯಾ",
+      "eggs": "ಮೊಟ್ಟೆ",
+      "gluten": "ಗ್ಲುಟನ್",
+      "wheat": "ಗೋಧಿ",
+      "shellfish": "ಚಿಪ್ಪುಮೀನು (Shellfish)",
+      "sesame": "ಎಳ್ಳು (Sesame)"
+    },
+    "allergyDescs": {
+      "peanuts": "Groundnut ಮತ್ತು arachis oil ಒಳಗೊಂಡಿದೆ",
+      "tree_nuts": "Almond, cashew, walnut, pistachio, hazelnut, pecan",
+      "milk": "Casein, whey, butter, ghee, lactose ಒಳಗೊಂಡಿದೆ",
+      "lactose": "Milk sugar, whey, skimmed milk powder, dairy solids",
+      "soy": "Soya, tofu, tempeh, soy lecithin ಒಳಗೊಂಡಿದೆ",
+      "eggs": "Egg white, albumin, ovalbumin, lysozyme, mayonnaise",
+      "gluten": "Wheat, maida, barley, malt, rye, oats",
+      "wheat": "Wheat flour, maida, atta, semolina, suji, durum",
+      "shellfish": "Shrimp, prawn, crab, lobster, oyster, squid",
+      "sesame": "Sesame seed, til, tahini, gingelly oil"
+    },
+    "diets": {
+      "vegetarian": "ಸಸ್ಯಾಹಾರಿ (Vegetarian)",
+      "vegan": "ವೀಗನ್ (Vegan)",
+      "eggetarian": "ಮೊಟ್ಟೆಯುಕ್ತ ಸಸ್ಯಾಹಾರಿ (Eggetarian)",
+      "jain": "ಜೈನ ಆಹಾರ (Jain)",
+      "gluten-free": "ಗ್ಲುಟನ್-ಮುಕ್ತ",
+      "lactose-free": "ಲ್ಯಾಕ್ಟೋಸ್-ಮುಕ್ತ",
+      "low-carb": "ಕಡಿಮೆ ಕಾರ್ಬ್ (Low-carb)",
+      "no-added-sugar": "ಸೇರಿಸಿದ ಸಕ್ಕರೆಯಿಲ್ಲದ (No added sugar)"
+    },
+    "dietDescs": {
+      "vegetarian": "ಮಾಂಸ, ಕೋಳಿ, ಮೀನು, ಸಮುದ್ರಾಹಾರ ಮತ್ತು ಪ್ರಾಣಿ ಜೆಲಾಟಿನ್ ತಪ್ಪಿಸಿ",
+      "vegan": "ಹಾಲು, ಮೊಟ್ಟೆ, ಜೇನುತುಪ್ಪ, ಜೆಲಾಟಿನ್ ಮತ್ತು ಮಾಂಸವನ್ನು ಗುರುತಿಸಿ",
+      "eggetarian": "ಮೊಟ್ಟೆ ಮತ್ತು ಡೈರಿ ಅನುಮತಿಸಿ, ಮಾಂಸ, ಮೀನು ಮತ್ತು ಜೆಲಾಟಿನ್ ತಪ್ಪಿಸಿ",
+      "jain": "ಈರುಳ್ಳಿ, ಬೆಳ್ಳುಳ್ಳಿ, ಆಲೂಗಡ್ಡೆ, ಗೆಡ್ಡೆಗಳು ಮತ್ತು ಮಾಂಸಾಹಾರ ತಪ್ಪಿಸಿ",
+      "gluten-free": "ಗೋಧಿ, ಬಾರ್ಲಿ, ರೈ ಮತ್ತು ಮಾಲ್ಟ್ ಅನ್ನು ಗಮನಿಸಿ",
+      "lactose-free": "ಹಾಲಿನಿಂದ ತಯಾರಾದ ಪದಾರ್ಥಗಳನ್ನು ಗಮನಿಸಿ",
+      "low-carb": "ಸಂಸ್ಕರಿಸಿದ ಹಿಟ್ಟು, ಪಿಷ್ಟ, maltodextrin ಮತ್ತು ಸಕ್ಕರೆಯನ್ನು ಗುರುತಿಸಿ",
+      "no-added-sugar": "ಸೇರಿಸಿದ ಸಕ್ಕರೆ, glucose syrup, ಬೆಲ್ಲ ಮತ್ತು invert syrup ಗುರುತಿಸಿ"
+    },
+    "health": {
+      "diabetes": "ಮಧುಮೇಹ (Diabetes)",
+      "hypertension": "ಅಧಿಕ ರಕ್ತದೊತ್ತಡ",
+      "heart_disease": "ಹೃದಯ ಆರೋಗ್ಯ",
+      "high_cholesterol": "ಹೆಚ್ಚು ಕೊಲೆಸ್ಟ್ರಾಲ್"
+    },
+    "healthDescs": {
+      "diabetes": "ಪ್ರತಿ 100 ಗ್ರಾಂಗೆ ಒಟ್ಟು ಸಕ್ಕರೆಯನ್ನು ಗಮನಿಸಿ",
+      "hypertension": "ಪ್ರತಿ 100 ಗ್ರಾಂಗೆ ಉಪ್ಪು ಮತ್ತು ಸೋಡಿಯಂ ಅನ್ನು ಗಮನಿಸಿ",
+      "heart_disease": "ಸ್ಯಾಚುರೇಟೆಡ್ ಕೊಬ್ಬು ಮತ್ತು ಹೈಡ್ರೋಜನೀಕೃತ/ಟ್ರಾನ್ಸ್ ಕೊಬ್ಬಿನ ಮೂಲಗಳನ್ನು ಗಮನಿಸಿ",
+      "high_cholesterol": "ಪ್ರತಿ 100 ಗ್ರಾಂಗೆ ಆಹಾರ ಕೊಲೆಸ್ಟ್ರಾಲ್ ಅನ್ನು ಗಮನಿಸಿ"
+    },
+    "nutrients": {
+      "sugar": { "label": "ಸಕ್ಕರೆ", "desc": "ಒಟ್ಟು ಸಕ್ಕರೆ ಗಮನಿಸಿ (g / 100 g)" },
+      "sodium": { "label": "ಸೋಡಿಯಂ", "desc": "ಸೋಡಿಯಂ ಗಮನಿಸಿ (mg / 100 g)" },
+      "saturated_fat": { "label": "ಸ್ಯಾಚುರೇಟೆಡ್ ಕೊಬ್ಬು", "desc": "ಸ್ಯಾಚುರೇಟೆಡ್ ಕೊಬ್ಬು ಗಮನಿಸಿ (g / 100 g)" },
+      "cholesterol": { "label": "ಕೊಲೆಸ್ಟ್ರಾಲ್", "desc": "ಕೊಲೆಸ್ಟ್ರಾಲ್ ಗಮನಿಸಿ (mg / 100 g)" },
+      "calories": { "label": "ಕ್ಯಾಲೋರಿಗಳು", "desc": "ಶಕ್ತಿ ಗಮನಿಸಿ (kcal / 100 g)" },
+      "protein": { "label": "ಪ್ರೋಟೀನ್", "desc": "ಕನಿಷ್ಠ ಪ್ರೋಟೀನ್ ಗಮನಿಸಿ (g / 100 g)" },
+      "fibre": { "label": "ನಾರು (Fibre)", "desc": "ಕನಿಷ್ಠ ಆಹಾರ ನಾರು ಗಮನಿಸಿ (g / 100 g)" }
+    }
   }
 }

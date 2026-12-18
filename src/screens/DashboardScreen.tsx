@@ -15,6 +15,13 @@ import { useTranslation } from 'react-i18next';
 import dashboardHeroImg from '@/assets/images/dashboard_hero_pantry_1797313084609.jpg';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { translateTimeAgo } from '@/lib/i18nFormatters';
+import {
+  countActiveProfileRules,
+  getCustomProfileEntries,
+  getEffectiveAllergies,
+  getEffectiveDiets,
+  getEffectiveHealthConditions,
+} from '@/lib/profileBuilder';
 import { Card, SectionTitle, VerdictBadge, cn } from '@/lib/ui';
 import type { AuthUser, ConnectionMode, Profile, ScanResult, TabId } from '@/types';
 
@@ -77,7 +84,12 @@ export default function DashboardScreen({
   const dailyTip = Array.isArray(tips) && tips.length > 0 ? tips[dayIndex % tips.length] : '';
 
   const recentScans = history.slice(0, 4);
-  const hasProfile = profile.allergies.length + profile.diets.length + profile.health.length > 0;
+  const counts = countActiveProfileRules(profile);
+  const hasProfile = counts.total > 0;
+  const effAllergies = getEffectiveAllergies(profile);
+  const effDiets = getEffectiveDiets(profile);
+  const effHealth = getEffectiveHealthConditions(profile);
+  const customEntries = getCustomProfileEntries(profile);
 
   return (
     <div className="space-y-6">
@@ -205,35 +217,59 @@ export default function DashboardScreen({
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#526058]">
                   <span className="tabular-nums font-medium text-[#1B2420]">
-                    {t('dashboard.profileAllergiesCount', { count: profile.allergies.length })}
+                    {t('dashboard.profileAllergiesCount', { count: counts.allergiesCount })}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums font-medium text-[#1B2420]">
-                    {t('dashboard.profileDietsCount', { count: profile.diets.length })}
+                    {t('dashboard.profileDietsCount', { count: counts.dietsCount })}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums font-medium text-[#1B2420]">
-                    {t('dashboard.profileHealthCount', { count: profile.health.length })}
+                    {t('dashboard.profileHealthCount', { count: counts.healthCount })}
                   </span>
                 </div>
 
                 <div className="space-y-2 border-t border-[#ECEFE9] pt-3 text-sm">
-                  {profile.allergies.length > 0 && (
+                  {effAllergies.length > 0 && (
                     <p className="text-[#526058]">
                       <span className="font-semibold text-[#1B2420]">{t('profile.allergiesTitle')}: </span>
-                      {profile.allergies.map((a) => t(`profile.allergens.${a}.label`)).join(', ')}
+                      {effAllergies
+                        .map((a) =>
+                          a === 'milk' || a === 'soy' || a === 'peanuts' || a === 'gluten'
+                            ? t(`profile.allergens.${a}.label`)
+                            : t(`profileBuilder.allergies.${a}`)
+                        )
+                        .join(', ')}
                     </p>
                   )}
-                  {profile.diets.length > 0 && (
+                  {effDiets.length > 0 && (
                     <p className="text-[#526058]">
                       <span className="font-semibold text-[#1B2420]">{t('profile.dietsTitle')}: </span>
-                      {profile.diets.map((d) => t(`profile.diets.${d}.label`)).join(', ')}
+                      {effDiets
+                        .map((d) =>
+                          d === 'vegan' || d === 'lactose-free' || d === 'gluten-free'
+                            ? t(`profile.diets.${d}.label`)
+                            : t(`profileBuilder.diets.${d}`)
+                        )
+                        .join(', ')}
                     </p>
                   )}
-                  {profile.health.length > 0 && (
+                  {effHealth.length > 0 && (
                     <p className="text-[#526058]">
                       <span className="font-semibold text-[#1B2420]">{t('profile.healthTitle')}: </span>
-                      {profile.health.map((h) => t(`profile.health.${h}.label`)).join(', ')}
+                      {effHealth
+                        .map((h) =>
+                          h === 'diabetes' || h === 'hypertension' || h === 'heart_disease'
+                            ? t(`profile.health.${h}.label`)
+                            : t(`profileBuilder.health.${h}`)
+                        )
+                        .join(', ')}
+                    </p>
+                  )}
+                  {customEntries.length > 0 && (
+                    <p className="text-[#526058]">
+                      <span className="font-semibold text-[#1B2420]">{t('profileBuilder.customSummaryLabel')}: </span>
+                      {customEntries.map((c) => c.name).join(', ')}
                     </p>
                   )}
                 </div>

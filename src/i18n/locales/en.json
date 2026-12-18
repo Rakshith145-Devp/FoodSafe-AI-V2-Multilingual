@@ -40,7 +40,8 @@
       "lowClarity": "Reading clarity was low ({{confidence}}%), so unreadable parts should be checked directly or retaken in a clearer photo.",
       "avoidClosing": "We recommend avoiding this product unless you verify the physical packaging directly.",
       "cautionClosing": "Missing or unclear information cannot be treated as safe—please verify the physical pack before eating.",
-      "safeClosing": "Please still verify the physical pack before eating."
+      "safeClosing": "Please still verify the physical pack before eating.",
+      "nutrientConcern": "{{nutrient}} ({{value}} per 100 g) needs attention for your saved nutrition goal or health preference."
     }
   },
   "dashboard": {
@@ -80,7 +81,12 @@
   "auth": {
     "signInTitle": "Sign in to FoodSafe AI",
     "registerTitle": "Create your account",
+    "resetTitle": "Reset your password",
+    "updatePasswordTitle": "Set a new password",
     "subtitle": "Keep your allergy profile, language preference, and scan history organized on this device.",
+    "cloudSubtitle": "Sign in to back up your allergy profile, language preference, and scan summaries securely across sessions.",
+    "resetSubtitle": "Enter the email address for your account and we'll send a password reset link.",
+    "updatePasswordSubtitle": "Choose a new password for your FoodSafe AI account.",
     "tabSignIn": "Sign in",
     "tabRegister": "Create account",
     "nameLabel": "Full name",
@@ -88,9 +94,16 @@
     "emailLabel": "Email address",
     "emailPlaceholder": "you@example.com",
     "passwordLabel": "Password",
+    "newPasswordLabel": "New password",
+    "confirmPasswordLabel": "Confirm new password",
     "passwordPlaceholder": "At least 6 characters",
+    "forgotPasswordLink": "Forgot password?",
+    "backToSignIn": "Back to sign in",
     "submitSignIn": "Sign in",
     "submitRegister": "Create account",
+    "submitReset": "Send reset link",
+    "submitUpdatePassword": "Update password",
+    "submitting": "Please wait...",
     "continueGuest": "Continue without an account",
     "signedInAs": "Signed in as {{name}}",
     "guestMode": "Using guest profile on this device",
@@ -99,12 +112,28 @@
     "accountSignedInToast": "Welcome back, {{name}}!",
     "accountCreatedToast": "Account created! Welcome, {{name}}.",
     "accountSignedOutToast": "Signed out. Switched back to your device profile.",
+    "confirmEmailSent": "Account created! Check {{email}} for a confirmation link, then sign in.",
+    "resendConfirmationButton": "Resend confirmation email",
+    "resendingConfirmation": "Sending confirmation...",
+    "resendConfirmationSent": "Confirmation email sent to {{email}}. Please check your inbox and spam folder.",
+    "emailConfirmedToast": "Email confirmed! You're now signed in.",
+    "resetSentNotice": "If an account exists for that email, a password reset link has been sent.",
+    "passwordUpdatedNotice": "Your password has been updated.",
+    "offlineAuthNotice": "You appear offline. Cloud sign-in and password reset require an internet connection, while local scanning remains available.",
+    "localDeviceFallbackNotice": "Cloud sync is not configured yet. Accounts created here are stored locally on this device.",
     "errors": {
       "auth_err_name": "Please enter your name (at least 2 characters).",
       "auth_err_email": "Please enter a valid email address.",
       "auth_err_password": "Please choose a password with at least 6 characters.",
-      "auth_err_exists": "An account with that email already exists on this device. Try signing in instead.",
-      "auth_err_invalid_credentials": "That email or password didn't match. Please try again."
+      "auth_err_password_mismatch": "Passwords do not match. Please enter the same password twice.",
+      "auth_err_exists": "An account with that email already exists. Try signing in instead.",
+      "auth_err_invalid_credentials": "That email or password didn't match. Please try again.",
+      "auth_err_email_unconfirmed": "Please confirm your email address before signing in.",
+      "auth_err_confirmation_link_invalid": "This confirmation link is invalid or has expired. Enter your email to request a new link.",
+      "auth_err_rate_limit": "Too many attempts right now. Please wait a moment and try again.",
+      "auth_err_offline": "Could not reach the authentication server. Check your internet connection or continue in local mode.",
+      "auth_err_cloud_required": "Cloud authentication is not configured yet.",
+      "auth_err_generic": "Authentication could not be completed. Please try again."
     }
   },
   "profile": {
@@ -138,7 +167,8 @@
     },
     "health": {
       "diabetes": { "label": "Diabetes", "desc": "Monitor total sugar per 100 g" },
-      "hypertension": { "label": "Hypertension", "desc": "Monitor salt and sodium per 100 g" }
+      "hypertension": { "label": "Hypertension", "desc": "Monitor salt and sodium per 100 g" },
+      "heart_disease": { "label": "Heart disease", "desc": "Monitor saturated fat, trans/hydrogenated fat, and cholesterol" }
     }
   },
   "scan": {
@@ -271,6 +301,34 @@
       "sodiumValue": "Sodium ~{{value}} mg / 100 g",
       "sodiumMissing": "Sodium not stated"
     },
+    "nutritionalBenefits": {
+      "badge": "NUTRITIONAL BENEFITS",
+      "title": "Measured nutritional benefits",
+      "subtitle": "Beneficial nutrients verified directly from this label's nutrition values.",
+      "servingContext": "Serving size: {{serving}}",
+      "per100gSuffix": "/ 100 g",
+      "missingDataLimitation": "Beneficial nutrient quantities (such as protein, dietary fibre, calcium, iron, or potassium) were not stated or readable on this pack, so positive nutrition benefits cannot be verified.",
+      "lowClarityLimitation": "Scan reading clarity was low, so nutrition numbers may be incomplete—please verify the nutrition table on the physical pack.",
+      "tiers": {
+        "rich": "Notable source",
+        "source": "Measured source",
+        "present": "Present"
+      },
+      "nutrientLabels": {
+        "protein": "Protein",
+        "fibre": "Dietary fibre",
+        "calcium": "Calcium",
+        "iron": "Iron",
+        "potassium": "Potassium"
+      },
+      "roles": {
+        "protein": "Supports tissue repair, muscle maintenance, and everyday fullness.",
+        "fibre": "Supports healthy digestion and steadier post-meal energy release.",
+        "calcium": "Supports normal bone, tooth, and muscle function.",
+        "iron": "Supports normal oxygen transport in the blood and energy metabolism.",
+        "potassium": "Supports normal fluid balance, nerve signaling, and muscle function."
+      }
+    },
     "packDetails": {
       "title": "Pack details (MRP, manufacturing & shelf life)",
       "mrpLabel": "MRP",
@@ -308,7 +366,26 @@
     "rawTextTitle": "Scanned raw label text",
     "rawTextSubtitle": "Original text captured from your photo so you can verify anything directly.",
     "showRawText": "Show raw label text",
-    "hideRawText": "Hide raw label text"
+    "hideRawText": "Hide raw label text",
+    "responsibleLabel": "Triggered by",
+    "evidenceLabel": "Label evidence",
+    "sourceLabel": "Source",
+    "nonDiagnosticReminder": "Informational check based on your nutrition preferences—not a medical diagnosis or clinical advice.",
+    "classifications": {
+      "allergy_match": "AVOID · Allergy match",
+      "dietary_conflict": "CAUTION · Dietary preference conflict",
+      "health_nutrition_concern": "HEALTH FOCUS · Label monitoring note",
+      "insufficient_info": "Insufficient information",
+      "no_conflict": "No detected conflict"
+    },
+    "evidenceSources": {
+      "declared_notice": "Allergen declaration box",
+      "ingredient_list": "Ingredients list",
+      "may_contain_notice": "Precautionary 'may contain' notice",
+      "nutrition_table": "Nutrition facts table",
+      "custom_rule": "Your custom profile rule",
+      "missing_data": "Missing or unreadable label data"
+    }
   },
   "history": {
     "title": "Scan history",
@@ -406,7 +483,33 @@
     "unreadable_fields_title": "Unreadable sections: {{fields}}",
     "unreadable_fields_detail": "These areas weren't clearly visible in the submitted photos. Please inspect the physical packaging directly.",
     "not_guarantee_title": "Helpful guide, not a guarantee",
-    "not_guarantee_detail": "Results are based only on what could be read from your label photos. Always double-check the physical pack before eating."
+    "not_guarantee_detail": "Results are based only on what could be read from your label photos. Always double-check the physical pack before eating.",
+    "ext_allergy_confirmed_title": "Allergy match ({{allergy}}): {{items}}",
+    "ext_allergy_confirmed_detail": "Detected \"{{items}}\", which matches your saved {{allergy}} allergy or intolerance profile. Avoid this product.",
+    "ext_allergy_precautionary_title": "Precautionary notice ({{allergy}}): {{notice}}",
+    "ext_allergy_precautionary_detail": "Packaging mentions possible traces (\"{{notice}}\") related to {{allergy}}. Verify with the manufacturer before eating.",
+    "ext_diet_conflict_title": "Dietary preference ({{diet}}): {{items}}",
+    "ext_diet_conflict_detail": "Listed ingredient(s) \"{{items}}\" conflict with your {{diet}} preference.",
+    "missing_nutrient_title": "Insufficient information: {{nutrient}} missing ({{rule}})",
+    "missing_nutrient_detail": "No per-100 g {{nutrient}} value was found on this scan for your \"{{rule}}\" check. Missing data does not mean suitability—inspect the physical nutrition table.",
+    "nutrition_goal_exceeded_title": "Nutrition goal ({{nutrient}}): {{value}} {{unit}} / 100 g",
+    "nutrition_goal_exceeded_detail": "Label reports {{value}} {{unit}}/100 g compared with your {{operator}} {{threshold}} {{unit}}/100 g preference.",
+    "health_trans_fat_title": "Heart focus: hydrogenated or trans-fat source ({{items}})",
+    "health_trans_fat_detail": "Ingredient(s) \"{{items}}\" may contribute saturated or trans fats relevant to your heart-health monitoring preference.",
+    "health_sat_fat_high_title": "Saturated fat concern: {{value}} g / 100 g",
+    "health_sat_fat_high_detail": "Saturated fat ({{value}} g/100 g) exceeds 5 g/100 g for your heart-health monitoring preference.",
+    "health_cholesterol_high_title": "Cholesterol concern: {{value}} mg / 100 g",
+    "health_cholesterol_high_detail": "Cholesterol ({{value}} mg/100 g) exceeds 20 mg/100 g for your cholesterol monitoring preference.",
+    "custom_avoid_match_title": "{{name}}: matched avoided ingredient ({{items}})",
+    "custom_avoid_match_detail": "Your custom rule \"{{name}}\" flagged \"{{items}}\" for avoidance.",
+    "custom_may_contain_match_title": "{{name}}: precautionary trace notice ({{notice}})",
+    "custom_may_contain_match_detail": "Packaging mentions possible traces (\"{{notice}}\") matching your custom rule \"{{name}}\".",
+    "custom_nutrient_match_title": "{{name}}: {{nutrient}} is {{value}} {{unit}} / 100 g",
+    "custom_nutrient_match_detail": "Your custom rule \"{{name}}\" checks {{nutrient}} ({{operator}} {{threshold}} {{unit}}/100 g); label shows {{value}} {{unit}}/100 g.",
+    "custom_preferred_match_title": "{{name}}: preferred ingredient present ({{items}})",
+    "custom_preferred_match_detail": "Found preferred ingredient(s) \"{{items}}\" from your rule \"{{name}}\" (never overrides safety warnings).",
+    "no_detected_conflict_title": "No detected conflict based on available information",
+    "no_detected_conflict_detail": "No conflicts were detected with your allergies, diets, health focus, or custom rules in the readable parts of this label."
   },
   "ambiguous": {
     "lecithin": "Lecithin is often made from soy, though sunflower or rapeseed sources also exist. The plant source isn't stated here.",
@@ -512,7 +615,8 @@
     "syncConsentDisabled": "Local-only storage (Auto-sync off)",
     "pausedWithQueue": "{{count}} scan summary(s) queued locally — sync is paused until Online Mode is restored.",
     "pausedNoQueue": "Auto-sync preference is saved and paused while Local Only or Offline mode is active.",
-    "syncConflictNote": "A newer server version existed for {{count}} record(s); your local copy was preserved safely."
+    "syncConflictNote": "A newer server version existed for {{count}} record(s); your local copy was preserved safely.",
+    "signInToSyncToast": "Sign in to synchronize your saved scans with the cloud."
   },
   "pwa": {
     "installButton": "Install App",
@@ -634,19 +738,53 @@
     "title": "Open Food Facts barcode lookup (supplementary)",
     "subtitle": "Fetch community product records by barcode to cross-check details without overwriting your pack scan.",
     "scanCardTitle": "Look up by product barcode (Open Food Facts)",
-    "scanCardSubtitle": "Enter an 8–14 digit EAN/UPC barcode to review crowd-sourced product data alongside your profile.",
+    "scanCardSubtitle": "Enter or scan an 8–14 digit EAN/UPC barcode to review crowd-sourced product data alongside your profile.",
     "placeholder": "Enter barcode (e.g. 8901063092600)",
     "fetchButton": "Look up barcode",
     "lookupAndCheck": "Check barcode",
+    "scanWithCamera": "Scan barcode",
+    "scannerModalTitle": "Scan product barcode",
+    "scannerModalHint": "Point your camera steadily at the EAN/UPC barcode on the package. Good lighting helps detect it automatically.",
+    "scannerStarting": "Starting camera...",
+    "cameraUnavailable": "Camera barcode scanning is not available in this browser. Enter the barcode digits manually instead.",
+    "cameraPermissionError": "Could not access the camera. Allow camera permission or enter the barcode digits manually.",
     "loading": "Looking up...",
     "offlineNote": "Barcode lookup requires an internet connection.",
     "lookupFailed": "Could not load Open Food Facts record.",
+    "notFoundAutoFallback": "Barcode was not found in Open Food Facts—reading your label photos via OCR instead.",
+    "errorAutoFallback": "Open Food Facts was unavailable right now—reading your label photos via OCR instead.",
+    "notFoundScanLabelHint": "No Open Food Facts record was found for that barcode. Take or upload photos of the ingredients and nutrition label above instead.",
     "unnamed": "Product record",
     "viewRecord": "Open Food Facts page",
+    "categoriesLabel": "Categories:",
     "ingredientsLabel": "Listed ingredients:",
     "allergensLabel": "Allergen tags:",
     "additivesLabel": "Additives:",
     "nutritionLabel": "Nutrition (100 g):",
+    "crossCheckTitle": "Cross-check vs scanned label",
+    "offOnlyAllergensLabel": "Additional Open Food Facts allergen/trace tags:",
+    "labelOnlyAllergensLabel": "Allergen terms seen on your label but missing in Open Food Facts:",
+    "verifyPhysicalPackPrompt": "This report uses community barcode data only—scan the physical label photos to confirm expiry and exact pack details.",
+    "scanPackLabelCta": "Scan pack label",
+    "identity": {
+      "verified_barcode": "Verified barcode match",
+      "name_partial": "Partial product match",
+      "mismatch_warning": "Check product match",
+      "no_label_comparison": "Barcode record only"
+    },
+    "metrics": {
+      "sugar": "Sugar",
+      "sodium": "Sodium",
+      "saturated_fat": "Saturated fat",
+      "protein": "Protein",
+      "fibre": "Dietary fibre"
+    },
+    "compStatus": {
+      "match": "Matches",
+      "differs": "Differs (label kept primary)",
+      "label_only": "Label only",
+      "off_only_supplement": "Open Food Facts supplement"
+    },
     "attributionNotice": "Contains supplementary data from Open Food Facts, available under the Open Database License (ODbL); product images under CC-BY-SA. Always verify the physical pack."
   },
   "compare": {
@@ -687,5 +825,138 @@
     "ingredientsDiffTitle": "Ingredient overlap & differences",
     "sharedIngredientsTitle": "Shared ({{count}})",
     "onlyInTitle": "Only in {{name}}"
+  },
+  "profileBuilder": {
+    "categoryATitle": "Allergies",
+    "categoryASubtitle": "Products declaring or containing your selected allergens are marked AVOID. Milk allergy is kept separate from lactose intolerance.",
+    "categoryBTitle": "Dietary preferences",
+    "categoryBSubtitle": "Products conflicting with these preferences are flagged with CAUTION.",
+    "categoryCTitle": "Health focus",
+    "categoryCSubtitle": "Informational monitoring rules for sugar, sodium, saturated fat, trans fat, and cholesterol—never medical diagnoses.",
+    "categoryDTitle": "Nutrition goals",
+    "categoryDSubtitle": "Monitor key nutrients per 100 g.",
+    "addCustomAllergy": "Add custom allergy",
+    "addCustomDiet": "Add custom diet",
+    "addCustomHealth": "Add custom condition",
+    "addCustomGoal": "Add custom goal",
+    "unifiedCustomTitle": "Custom preference or condition",
+    "unifiedCustomSubtitle": "Add your own allergy, dietary preference, or health focus rule to any section above.",
+    "addCustomUnified": "Add custom",
+    "customEntriesHeading": "Custom entries ({{count}})",
+    "customBadge": "Custom rule",
+    "avoidLabel": "Avoid",
+    "preferLabel": "Prefer",
+    "nutrientsLabel": "Nutrients",
+    "editEntry": "Edit custom entry",
+    "deleteEntry": "Delete custom entry",
+    "nonDiagnosticNotice": "Health focus rules help watch nutrients and ingredients on food labels for informational awareness only—they are not medical diagnoses or clinical advice.",
+    "classificationsGuideTitle": "How scan findings are classified",
+    "classificationsGuideSubtitle": "Every scan distinguishes these five outcomes clearly and never treats missing data as safe.",
+    "operatorLabel": "Comparison rule",
+    "operatorMax": "At most (max)",
+    "operatorMin": "At least (min)",
+    "operatorMaxShort": "≤",
+    "operatorMinShort": "≥",
+    "thresholdLabel": "Target value",
+    "createCustomTitle": "Create custom profile rule",
+    "editCustomTitle": "Edit custom profile rule",
+    "customBuilderSubtitle": "Save a custom allergy, dietary preference, or health focus condition by name and choose which section to add it to.",
+    "entryNameLabel": "Entry name",
+    "entryNamePlaceholder": "e.g. Sesame allergy, Jain diet, or High cholesterol",
+    "entryCategoryLabel": "Add to section",
+    "categories": {
+      "allergy": "Allergy",
+      "diet": "Dietary Preference",
+      "health_condition": "Health Focus Condition",
+      "nutrition_goal": "Health Focus Condition (Legacy)"
+    },
+    "avoidIngredientsLabel": "Ingredients to avoid (optional)",
+    "avoidIngredientsPlaceholder": "e.g. sesame, tahini, gingelly oil",
+    "commaSeparatedHint": "Separate multiple terms with commas or new lines.",
+    "preferredIngredientsLabel": "Ingredients preferred (optional)",
+    "preferredIngredientsPlaceholder": "e.g. whole wheat, oats, olive oil",
+    "nutrientsToMonitorLabel": "Nutrients to monitor (optional, per 100 g)",
+    "addNutrientRule": "Add rule",
+    "removeRule": "Remove",
+    "notesLabel": "Personal notes (optional)",
+    "notesPlaceholder": "Private reminder for yourself (never sent to external AI).",
+    "notesPrivateHint": "Stored privately in your profile only; stripped before any AI explanation request.",
+    "cancel": "Cancel",
+    "saveNewEntry": "Save custom rule",
+    "saveEntryChanges": "Update custom rule",
+    "invalidThresholdError": "Please enter a valid non-negative number for the nutrient target.",
+    "nameRequiredError": "Please enter a name for this custom rule.",
+    "nameOnlyHint": "You can save with just a name—known foods like Sesame, Egg, Shellfish, Jain, or High cholesterol are recognized automatically.",
+    "duplicateEntryError": "An entry with this name already exists in this category.",
+    "ruleContentRequiredError": "Add at least one avoided ingredient, preferred ingredient, or nutrient rule.",
+    "goalsCountBadge_one": "{{count}} nutrition goal",
+    "goalsCountBadge_other": "{{count}} nutrition goals",
+    "goalsSummaryLabel": "Nutrition goals",
+    "customSummaryLabel": "Custom rules",
+    "allergies": {
+      "peanuts": "Peanuts",
+      "tree_nuts": "Tree nuts",
+      "milk": "Milk (dairy)",
+      "lactose": "Lactose",
+      "soy": "Soy",
+      "eggs": "Eggs",
+      "gluten": "Gluten",
+      "wheat": "Wheat",
+      "shellfish": "Shellfish",
+      "sesame": "Sesame"
+    },
+    "allergyDescs": {
+      "peanuts": "Includes groundnut and arachis oil",
+      "tree_nuts": "Almond, cashew, walnut, pistachio, hazelnut, pecan",
+      "milk": "Includes casein, whey, butter, ghee, lactose",
+      "lactose": "Milk sugar, whey, skimmed milk powder, dairy solids",
+      "soy": "Includes soya, tofu, tempeh, soy lecithin",
+      "eggs": "Egg white, albumin, ovalbumin, lysozyme, mayonnaise",
+      "gluten": "Wheat, maida, barley, malt, rye, oats",
+      "wheat": "Wheat flour, maida, atta, semolina, suji, durum",
+      "shellfish": "Shrimp, prawn, crab, lobster, oyster, squid",
+      "sesame": "Sesame seed, til, tahini, gingelly oil"
+    },
+    "diets": {
+      "vegetarian": "Vegetarian",
+      "vegan": "Vegan",
+      "eggetarian": "Eggetarian",
+      "jain": "Jain",
+      "gluten-free": "Gluten-free",
+      "lactose-free": "Lactose-free",
+      "low-carb": "Low-carb",
+      "no-added-sugar": "No added sugar"
+    },
+    "dietDescs": {
+      "vegetarian": "Avoid meat, poultry, fish, seafood, and animal gelatin",
+      "vegan": "Flag dairy, eggs, honey, gelatin, and meat",
+      "eggetarian": "Allows eggs and dairy while avoiding meat, fish, and gelatin",
+      "jain": "Avoid onion, garlic, potato, root tubers, and non-veg items",
+      "gluten-free": "Watch for wheat, barley, rye, and malt",
+      "lactose-free": "Watch for milk-derived ingredients",
+      "low-carb": "Flag refined flours, starches, maltodextrin, and sugars",
+      "no-added-sugar": "Flag added sugar, glucose syrup, jaggery, and invert syrup"
+    },
+    "health": {
+      "diabetes": "Diabetes",
+      "hypertension": "Hypertension",
+      "heart_disease": "Heart disease",
+      "high_cholesterol": "High cholesterol"
+    },
+    "healthDescs": {
+      "diabetes": "Monitor total sugar per 100 g",
+      "hypertension": "Monitor salt and sodium per 100 g",
+      "heart_disease": "Monitor saturated fat and hydrogenated/trans fat sources",
+      "high_cholesterol": "Monitor dietary cholesterol per 100 g"
+    },
+    "nutrients": {
+      "sugar": { "label": "Sugar", "desc": "Monitor total sugar (g / 100 g)" },
+      "sodium": { "label": "Sodium", "desc": "Monitor sodium (mg / 100 g)" },
+      "saturated_fat": { "label": "Saturated fat", "desc": "Monitor saturated fat (g / 100 g)" },
+      "cholesterol": { "label": "Cholesterol", "desc": "Monitor cholesterol (mg / 100 g)" },
+      "calories": { "label": "Calories", "desc": "Monitor energy (kcal / 100 g)" },
+      "protein": { "label": "Protein", "desc": "Monitor minimum protein (g / 100 g)" },
+      "fibre": { "label": "Fibre", "desc": "Monitor minimum dietary fibre (g / 100 g)" }
+    }
   }
 }

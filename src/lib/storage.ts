@@ -7,6 +7,7 @@ import {
   idbSaveProfile,
   idbSetMeta,
 } from '@/lib/idb';
+import { hasAnyProfilePreferences, normalizeProfile } from '@/lib/profileBuilder';
 import type { LanguageCode, Profile, ScanResult } from '@/types';
 
 const PROFILE_KEY = 'foodsafe.profile';
@@ -23,25 +24,54 @@ export const DEFAULT_PROFILE: Profile = {
   health: [],
 };
 
+export function setPendingProfileSync(uid: string, pending: boolean): void {
+  try {
+    const key = `foodsafe.pendingProfileSync.${uid}`;
+    if (pending) localStorage.setItem(key, '1');
+    else localStorage.removeItem(key);
+  } catch {
+    // ignore storage quota errors
+  }
+  if (hasIndexedDb()) {
+    void idbSetMeta(`pendingProfileSync.${uid}`, pending);
+  }
+}
+
+export function hasPendingProfileSync(uid: string): boolean {
+  try {
+    return localStorage.getItem(`foodsafe.pendingProfileSync.${uid}`) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export async function hasPendingProfileSyncAsync(uid: string): Promise<boolean> {
+  if (hasPendingProfileSync(uid)) return true;
+  if (!hasIndexedDb()) return false;
+  const flag = await idbGetMeta<boolean>(`pendingProfileSync.${uid}`);
+  return Boolean(flag);
+}
+
 export function loadProfile(): Profile {
   try {
     const raw = localStorage.getItem(PROFILE_KEY);
     if (!raw) return DEFAULT_PROFILE;
     const parsed = JSON.parse(raw) as Profile;
-    return { ...DEFAULT_PROFILE, ...parsed };
+    return normalizeProfile({ ...DEFAULT_PROFILE, ...parsed });
   } catch {
     return DEFAULT_PROFILE;
   }
 }
 
 export function saveProfile(p: Profile) {
+  const normalized = normalizeProfile(p);
   try {
-    localStorage.setItem(PROFILE_KEY, JSON.stringify(p));
+    localStorage.setItem(PROFILE_KEY, JSON.stringify(normalized));
   } catch {
     // ignore storage quota errors
   }
   if (hasIndexedDb()) {
-    void idbSaveProfile('device', p);
+    void idbSaveProfile('device', normalized);
   }
 }
 
@@ -174,13 +204,8 @@ export async function hydrateDeviceStorageFromIdb(): Promise<{
 
   let profile = localProfile;
   if (idbProfile) {
-    profile = { ...DEFAULT_PROFILE, ...idbProfile };
-  } else if (
-    localProfile.name ||
-    localProfile.allergies.length > 0 ||
-    localProfile.diets.length > 0 ||
-    localProfile.health.length > 0
-  ) {
+    profile = normalizeProfile({ ...DEFAULT_PROFILE, ...idbProfile });
+  } else if (localProfile.name || hasAnyProfilePreferences(localProfile)) {
     await idbSaveProfile('device', localProfile);
   }
 

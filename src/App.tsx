@@ -1,26 +1,46 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { History, Home, ScanLine, ShieldCheck, UserRound } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import AuthModal from '@/components/AuthModal';
+import AuthModal, { type AuthModalMode } from '@/components/AuthModal';
 import { ConnectionStatusChip } from '@/components/ConnectionBanner';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { changeAppLanguage } from '@/i18n';
 import { getLanguageOption, isSupportedLanguage } from '@/i18n/languages';
 import {
   hydrateAuthFromIdb,
+  inspectAuthCallbackUrl,
   loadAccountHistory,
   loadAccountProfile,
   loadCurrentUser,
-  registerAccount,
+  processAuthCallbackFromUrl,
+  registerWithSupabase,
+  requestPasswordReset,
+  resendConfirmationEmail,
+  restoreSupabaseSession,
   saveAccountHistory,
   saveAccountProfile,
-  signInAccount,
+  signInWithSupabase,
   signOutAccount,
+  signOutWithSupabase,
+  updatePasswordForSession,
 } from '@/lib/auth';
 import { useConnectivityState } from '@/lib/connectivity';
 import { preloadOfflineOcrAssets } from '@/lib/ocr';
 import {
+  clearCloudScans,
+  deleteCloudScan,
+  fetchCloudScans,
+  getSupabaseAccessToken,
+  getSupabaseClient,
+  hydrateSupabasePublicConfig,
+  isSupabaseConfigured,
+  mergeScanHistories,
+  upsertCloudProfile,
+} from '@/lib/supabase';
+import { normalizeProfile } from '@/lib/profileBuilder';
+import {
   HISTORY_LIMIT,
+  hasPendingProfileSync,
   hydrateDeviceStorageFromIdb,
   loadHistory,
   loadLanguage,
@@ -29,6 +49,7 @@ import {
   saveHistory as persistHistory,
   saveProfile as persistProfile,
   saveSyncConsent,
+  setPendingProfileSync,
 } from '@/lib/storage';
 import {
   countPendingSyncScans,
@@ -90,6 +111,9 @@ export default function App() {
   const [compareAId, setCompareAId] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [authOpen, setAuthOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<AuthModalMode>('signin');
+  const [authInitialErrorCode, setAuthInitialErrorCode] = useState<string | null>(null);
+  const [supabaseReady, setSupabaseReady] = useState<boolean>(() => isSupabaseConfigured());
 
   const touchedRef = useRef({
     user: false,
@@ -99,6 +123,17 @@ export default function App() {
     syncConsent: false,
     localOnlyMode: false,
   });
+  const authInFlightRef = useRef(false);
+  const tRef = useRef(t);
+  tRef.current = t;
+  const profileRef = useRef(profile);
+  useEffect(() => {
+    profileRef.current = profile;
+  }, [profile]);
+  const userRef = useRef(user);
+  useEffect(() => {
+    userRef.current = user;
+  }, [user]);
 
   useEffect(() => {
     changeAppLanguage(language);
@@ -113,7 +148,57 @@ export default function App() {
   }, [connectivity.isOnline]);
 
   useEffect(() => {
+    const client = getSupabaseClient();
+    if (!client) return;
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((event, session) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setAuthInitialErrorCode(null);
+        setAuthModalMode('update-password');
+        setAuthOpen(true);
+        return;
+      }
+      if (event === 'SIGNED_IN' && session?.user) {
+        if (userRef.current?.id === session.user.id || authInFlightRef.current) return;
+        void (async () => {
+          const restored = await restoreSupabaseSession(profileRef.current);
+          if (!restored) return;
+          setUser((prev) => (prev?.id === restored.user.id ? prev : restored.user));
+          setProfile(restored.profile);
+          setHistory(restored.history);
+          if (typeof restored.profile.syncConsent === 'boolean') {
+            setSyncConsent(restored.profile.syncConsent);
+            saveSyncConsent(restored.profile.syncConsent);
+          }
+          if (restored.profile.language && isSupportedLanguage(restored.profile.language)) {
+            setLanguage(restored.profile.language);
+            changeAppLanguage(restored.profile.language);
+          }
+        })();
+      }
+      if (event === 'SIGNED_OUT') {
+        if (!userRef.current) return;
+        setUser(null);
+        const deviceProfile = loadProfile();
+        const deviceHistory = loadHistory();
+        setProfile(deviceProfile);
+        setHistory(deviceHistory);
+        setCurrentId(deviceHistory[0]?.id ?? null);
+      }
+    });
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [supabaseReady]);
+
+  useEffect(() => {
     let cancelled = false;
+    const initialCallbackInfo =
+      typeof window !== 'undefined' && window.location?.href
+        ? inspectAuthCallbackUrl(window.location.href)
+        : undefined;
+
     void (async () => {
       const [deviceData, authData] = await Promise.all([
         hydrateDeviceStorageFromIdb(),
@@ -153,6 +238,71 @@ export default function App() {
           changeAppLanguage(deviceData.language);
         }
       }
+
+      if (!deviceData.localOnlyMode) {
+        const hydrated = await hydrateSupabasePublicConfig();
+        if (cancelled) return;
+        if (hydrated) {
+          setSupabaseReady(true);
+          authInFlightRef.current = true;
+          try {
+            const callbackOutcome = await processAuthCallbackFromUrl(initialCallbackInfo);
+            if (cancelled) return;
+
+            const restored = await restoreSupabaseSession(authData.profile ?? deviceData.profile);
+            if (cancelled) return;
+
+            if (restored && !touchedRef.current.user) {
+              setUser(restored.user);
+              if (!touchedRef.current.profile) {
+                setProfile(restored.profile);
+              }
+              if (!touchedRef.current.history) {
+                setHistory(restored.history);
+              }
+              if (!touchedRef.current.syncConsent && typeof restored.profile.syncConsent === 'boolean') {
+                setSyncConsent(restored.profile.syncConsent);
+                saveSyncConsent(restored.profile.syncConsent);
+              }
+              const cloudLang = restored.profile.language;
+              if (cloudLang && isSupportedLanguage(cloudLang) && !touchedRef.current.language) {
+                setLanguage(cloudLang);
+                changeAppLanguage(cloudLang);
+              }
+
+              if (callbackOutcome.status === 'confirmed') {
+                setAuthOpen(false);
+                setAuthInitialErrorCode(null);
+                setTab('dashboard');
+                setToast(tRef.current('auth.emailConfirmedToast'));
+              } else if (callbackOutcome.status === 'recovery') {
+                setAuthInitialErrorCode(null);
+                setAuthModalMode('update-password');
+                setAuthOpen(true);
+              }
+            } else if (!restored) {
+              if (callbackOutcome.status === 'error') {
+                setAuthInitialErrorCode(callbackOutcome.errorCode ?? 'auth_err_confirmation_link_invalid');
+                setAuthModalMode('signin');
+                setAuthOpen(true);
+              }
+              const isNavOnline = typeof navigator === 'undefined' ? true : navigator.onLine;
+              if (authData.user && authData.isSupabaseCached && isNavOnline && !touchedRef.current.user) {
+                signOutAccount();
+                setUser(null);
+                if (!touchedRef.current.profile) {
+                  setProfile(deviceData.profile);
+                }
+                if (!touchedRef.current.history) {
+                  setHistory(deviceData.history);
+                }
+              }
+            }
+          } finally {
+            authInFlightRef.current = false;
+          }
+        }
+      }
     })();
 
     return () => {
@@ -173,14 +323,24 @@ export default function App() {
 
   const persistProfileState = useCallback(
     (nextProfile: Profile, activeUser: AuthUser | null = user) => {
+      const normalized = normalizeProfile(nextProfile);
       touchedRef.current.profile = true;
-      setProfile(nextProfile);
-      persistProfile(nextProfile);
+      setProfile(normalized);
+      persistProfile(normalized);
       if (activeUser) {
-        saveAccountProfile(activeUser.id, nextProfile);
+        saveAccountProfile(activeUser.id, normalized);
+        if (isSupabaseConfigured()) {
+          if (connectivity.isOnline && !connectivity.localOnlyMode) {
+            void upsertCloudProfile(activeUser.id, normalized).then((ok) => {
+              setPendingProfileSync(activeUser.id, !ok);
+            });
+          } else {
+            setPendingProfileSync(activeUser.id, true);
+          }
+        }
       }
     },
-    [user]
+    [connectivity.isOnline, connectivity.localOnlyMode, user]
   );
 
   const persistHistoryState = useCallback(
@@ -233,27 +393,100 @@ export default function App() {
       touchedRef.current.syncConsent = true;
       setSyncConsent(enabled);
       saveSyncConsent(enabled);
-      persistProfileState({ ...profile, syncConsent: enabled });
+      const nextProfile: Profile = { ...profile, syncConsent: enabled };
+      persistProfileState(nextProfile);
       persistHistoryState((prev) => reconcileHistorySyncStatusOnConsentChange(prev, enabled));
+
+      if (enabled && user && isSupabaseConfigured() && connectivity.isOnline && !connectivity.localOnlyMode) {
+        void (async () => {
+          const token = await getSupabaseAccessToken();
+          if (!token) return;
+          const cloudScans = await fetchCloudScans(token, nextProfile);
+          if (cloudScans.length > 0) {
+            persistHistoryState((prev) => mergeScanHistories(prev, cloudScans));
+          }
+        })();
+      }
     },
-    [persistHistoryState, persistProfileState, profile]
+    [connectivity.isOnline, connectivity.localOnlyMode, persistHistoryState, persistProfileState, profile, user]
   );
 
   const ownerId = user?.id ?? 'device';
   const pendingSyncCount = countPendingSyncScans(history);
 
+  const loadPendingDeletes = (uid: string): string[] => {
+    try {
+      const raw = localStorage.getItem(`foodsafe.pendingDeletes.${uid}`);
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      return Array.isArray(parsed) ? parsed.filter((x): x is string => typeof x === 'string') : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const savePendingDeletes = (uid: string, ids: string[]) => {
+    try {
+      if (ids.length === 0) localStorage.removeItem(`foodsafe.pendingDeletes.${uid}`);
+      else localStorage.setItem(`foodsafe.pendingDeletes.${uid}`, JSON.stringify(ids));
+    } catch {
+      // ignore
+    }
+  };
+
   const handleSyncNow = useCallback(
     async (silent = false) => {
-      if (connectivity.localOnlyMode || !connectivity.isOnline || !syncConsent || isSyncing) return;
-      if (countPendingSyncScans(history) === 0) return;
+      if (connectivity.localOnlyMode || !connectivity.isOnline || isSyncing) return;
+
+      const cloudConfigured = isSupabaseConfigured();
+      if (user && hasPendingProfileSync(user.id) && cloudConfigured) {
+        const profileOk = await upsertCloudProfile(user.id, profileRef.current);
+        if (profileOk) setPendingProfileSync(user.id, false);
+      }
+
+      if (!syncConsent) return;
+
+      if (cloudConfigured && !user) {
+        if (!silent) {
+          setToast(t('connectivity.signInToSyncToast'));
+          setAuthModalMode('signin');
+          setAuthOpen(true);
+        }
+        return;
+      }
+
+      const pendingDeletes = user ? loadPendingDeletes(user.id) : [];
+      if (countPendingSyncScans(history) === 0 && pendingDeletes.length === 0) {
+        return;
+      }
+
       setIsSyncing(true);
       try {
+        const accessToken = cloudConfigured ? await getSupabaseAccessToken() : null;
+        if (cloudConfigured && !accessToken) {
+          if (!silent) {
+            setToast(t('connectivity.signInToSyncToast'));
+          }
+          return;
+        }
+
+        if (user && accessToken && pendingDeletes.length > 0) {
+          const remaining: string[] = [];
+          for (const delId of pendingDeletes) {
+            const ok = delId === '__ALL__'
+              ? await clearCloudScans(accessToken)
+              : await deleteCloudScan(delId, accessToken);
+            if (!ok) remaining.push(delId);
+          }
+          savePendingDeletes(user.id, remaining);
+        }
+
         const outcome = await syncPendingScans({
           scans: history,
           ownerId,
           isOnline: connectivity.isOnline,
           syncConsent,
           isLocalOnlyMode: connectivity.localOnlyMode,
+          accessToken,
         });
         if (!outcome.ran) return;
 
@@ -302,19 +535,29 @@ export default function App() {
         setIsSyncing(false);
       }
     },
-    [connectivity.isOnline, connectivity.localOnlyMode, history, isSyncing, ownerId, persistHistoryState, syncConsent, t]
+    [
+      connectivity.isOnline,
+      connectivity.localOnlyMode,
+      history,
+      isSyncing,
+      ownerId,
+      persistHistoryState,
+      syncConsent,
+      t,
+      user,
+    ]
   );
 
   useEffect(() => {
-    if (
-      connectivity.localOnlyMode ||
-      !connectivity.isOnline ||
-      !syncConsent ||
-      pendingSyncCount === 0 ||
-      isSyncing
-    ) {
+    if (connectivity.localOnlyMode || !connectivity.isOnline || isSyncing) {
       return;
     }
+    if (isSupabaseConfigured() && !user) return;
+    const pendingProfile = user ? hasPendingProfileSync(user.id) : false;
+    const pendingDeleteCount = user && syncConsent ? loadPendingDeletes(user.id).length : 0;
+    const hasPendingScanWork = syncConsent && (pendingSyncCount > 0 || pendingDeleteCount > 0);
+    if (!pendingProfile && !hasPendingScanWork) return;
+
     const timer = setTimeout(() => {
       void handleSyncNow(true);
     }, 500);
@@ -325,7 +568,9 @@ export default function App() {
     handleSyncNow,
     isSyncing,
     pendingSyncCount,
+    profile,
     syncConsent,
+    user,
   ]);
 
   const addResult = (result: ScanResult) => {
@@ -335,7 +580,10 @@ export default function App() {
   };
 
   const updateScan = (updated: ScanResult) => {
-    const prepared = prepareScanForSave(updated, { ownerId, syncConsent });
+    const prepared = prepareScanForSave(
+      { ...updated, updatedAt: new Date().toISOString() },
+      { ownerId, syncConsent }
+    );
     persistHistoryState((prev) =>
       prev.map((item) => (item.id === prepared.id ? prepared : item))
     );
@@ -348,11 +596,30 @@ export default function App() {
       if (currentId === id) setCurrentId(next[0]?.id ?? null);
       return next;
     });
+    if (user && isSupabaseConfigured() && syncConsent) {
+      void (async () => {
+        const token =
+          connectivity.isOnline && !connectivity.localOnlyMode ? await getSupabaseAccessToken() : null;
+        if (!token || !(await deleteCloudScan(id, token))) {
+          const existing = loadPendingDeletes(user.id);
+          if (!existing.includes(id)) savePendingDeletes(user.id, [...existing, id]);
+        }
+      })();
+    }
   };
 
   const clearHistory = () => {
     persistHistoryState(() => []);
     setCurrentId(null);
+    if (user && isSupabaseConfigured() && syncConsent) {
+      void (async () => {
+        const token =
+          connectivity.isOnline && !connectivity.localOnlyMode ? await getSupabaseAccessToken() : null;
+        if (!token || !(await clearCloudScans(token))) {
+          savePendingDeletes(user.id, ['__ALL__']);
+        }
+      })();
+    }
   };
 
   const openResult = (id: string) => {
@@ -367,11 +634,14 @@ export default function App() {
 
   const cacheAiExplanation = useCallback(
     (scanId: string, explanation: AiExplanation) => {
+      const now = new Date().toISOString();
       persistHistoryState((prev) =>
         prev.map((item) =>
           item.id === scanId
             ? {
                 ...item,
+                updatedAt: now,
+                syncStatus: syncConsent ? 'pending' : item.syncStatus,
                 aiExplanations: {
                   ...(item.aiExplanations ?? {}),
                   [explanation.language]: explanation,
@@ -381,48 +651,68 @@ export default function App() {
         )
       );
     },
-    [persistHistoryState]
+    [persistHistoryState, syncConsent]
   );
 
   const handleSignIn = async (email: string, password: string) => {
     touchedRef.current.user = true;
-    const signedIn = await signInAccount({ email, password });
-    setUser(signedIn);
-    const acctProfile = loadAccountProfile(signedIn.id) ?? { ...profile, name: signedIn.name };
-    const acctHistory = loadAccountHistory(signedIn.id);
-    setProfile(acctProfile);
-    setHistory(acctHistory);
-    setCurrentId(acctHistory[0]?.id ?? null);
-    if (acctProfile.language && isSupportedLanguage(acctProfile.language)) {
-      setLanguage(acctProfile.language);
-      changeAppLanguage(acctProfile.language);
+    authInFlightRef.current = true;
+    try {
+      const result = await signInWithSupabase({ email, password, fallbackProfile: profile });
+      setUser(result.user);
+      setProfile(result.profile);
+      setHistory(result.history);
+      setCurrentId(result.history[0]?.id ?? null);
+      if (typeof result.profile.syncConsent === 'boolean') {
+        setSyncConsent(result.profile.syncConsent);
+        saveSyncConsent(result.profile.syncConsent);
+      }
+      if (result.profile.language && isSupportedLanguage(result.profile.language)) {
+        setLanguage(result.profile.language);
+        changeAppLanguage(result.profile.language);
+      }
+      setToast(t('auth.accountSignedInToast', { name: result.user.name }));
+    } finally {
+      authInFlightRef.current = false;
     }
-    setToast(t('auth.accountSignedInToast', { name: signedIn.name }));
   };
 
   const handleRegister = async (name: string, email: string, password: string) => {
     touchedRef.current.user = true;
-    const initialProfile: Profile = {
-      ...profile,
-      name: profile.name.trim() ? profile.name : name,
-      language,
-      syncConsent,
-    };
-    const created = await registerAccount({
-      name,
-      email,
-      password,
-      initialProfile,
-      initialHistory: history,
-    });
-    setUser(created);
-    setProfile(initialProfile);
-    setToast(t('auth.accountCreatedToast', { name: created.name }));
+    authInFlightRef.current = true;
+    try {
+      const initialProfile: Profile = {
+        ...profile,
+        name: profile.name.trim() ? profile.name : name,
+        language,
+        syncConsent,
+      };
+      const created = await registerWithSupabase({
+        name,
+        email,
+        password,
+        initialProfile,
+        initialHistory: history,
+      });
+      if (created.needsEmailConfirmation || !created.user) {
+        return { needsEmailConfirmation: true };
+      }
+      setUser(created.user);
+      setProfile(created.profile);
+      setHistory(created.history);
+      setToast(t('auth.accountCreatedToast', { name: created.user.name }));
+      return { needsEmailConfirmation: false };
+    } finally {
+      authInFlightRef.current = false;
+    }
+  };
+
+  const handleResendConfirmation = async (email: string) => {
+    await resendConfirmationEmail(email);
   };
 
   const handleSignOut = () => {
     touchedRef.current.user = true;
-    signOutAccount();
     setUser(null);
     const deviceProfile = loadProfile();
     const deviceHistory = loadHistory();
@@ -430,6 +720,16 @@ export default function App() {
     setHistory(deviceHistory);
     setCurrentId(deviceHistory[0]?.id ?? null);
     setToast(t('auth.accountSignedOutToast'));
+    void signOutWithSupabase();
+  };
+
+  const handleResetPassword = async (email: string) => {
+    await requestPasswordReset(email);
+  };
+
+  const handleUpdatePassword = async (newPassword: string) => {
+    await updatePasswordForSession(newPassword);
+    setToast(t('auth.passwordUpdatedNotice'));
   };
 
   const current = history.find((r) => r.id === currentId) ?? history[0] ?? null;
@@ -634,9 +934,19 @@ export default function App() {
 
       <AuthModal
         open={authOpen}
-        onClose={() => setAuthOpen(false)}
+        initialMode={authModalMode}
+        initialErrorCode={authInitialErrorCode}
+        isOnline={connectivity.isOnline}
+        onClose={() => {
+          setAuthOpen(false);
+          setAuthModalMode('signin');
+          setAuthInitialErrorCode(null);
+        }}
         onSignIn={handleSignIn}
         onRegister={handleRegister}
+        onResendConfirmation={handleResendConfirmation}
+        onResetPassword={handleResetPassword}
+        onUpdatePassword={handleUpdatePassword}
       />
     </div>
   );

@@ -1,5 +1,4 @@
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
-import { callOpenAiCompatibleJson, isValidHttpEndpoint } from './aiProvider.ts';
 
 export type SupportedExplainLanguage = 'en' | 'kn' | 'hi' | 'ta';
 
@@ -23,6 +22,30 @@ export interface ExplainRequestPayload {
   expiryStatus?: string;
   sugarPer100g?: number;
   sodiumMgPer100g?: number;
+  saturatedFatPer100g?: number;
+  cholesterolMgPer100g?: number;
+  caloriesKcalPer100g?: number;
+  proteinPer100g?: number;
+  fibrePer100g?: number;
+  calciumMgPer100g?: number;
+  ironMgPer100g?: number;
+  potassiumMgPer100g?: number;
+  servingSizeText?: string;
+  nutritionalBenefits?: Array<{
+    nutrient: string;
+    value: number;
+    unit: 'g' | 'mg';
+    tier: 'rich' | 'source' | 'present';
+  }>;
+  externalVerification?: {
+    source: string;
+    barcode: string;
+    brands?: string;
+    categories?: string[];
+    identityMatch?: string;
+    offOnlyAllergens?: string[];
+    notes?: string[];
+  };
   profileSummary?: {
     allergies: string[];
     diets: string[];
@@ -142,6 +165,47 @@ export function validateExplainRequest(body: unknown): ExplainRequestPayload {
   const profileObj = obj.profileSummary && typeof obj.profileSummary === 'object' ? (obj.profileSummary as Record<string, unknown>) : {};
   const toArr = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(0, 10) : []);
 
+  const numOrUndef = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : undefined);
+  const nutritionalBenefits = Array.isArray(obj.nutritionalBenefits)
+    ? obj.nutritionalBenefits
+        .filter((x): x is Record<string, unknown> => Boolean(x && typeof x === 'object'))
+        .slice(0, 8)
+        .map((b) => ({
+          nutrient: typeof b.nutrient === 'string' ? b.nutrient.slice(0, 24) : '',
+          value: typeof b.value === 'number' && Number.isFinite(b.value) ? b.value : 0,
+          unit: (b.unit === 'mg' ? 'mg' : 'g') as 'g' | 'mg',
+          tier: (b.tier === 'rich' || b.tier === 'source' ? b.tier : 'present') as 'rich' | 'source' | 'present',
+        }))
+        .filter((b) => b.nutrient.length > 0 && b.value > 0)
+    : undefined;
+
+  const extObj =
+    obj.externalVerification && typeof obj.externalVerification === 'object'
+      ? (obj.externalVerification as Record<string, unknown>)
+      : null;
+  const externalVerification =
+    extObj && typeof extObj.barcode === 'string' && /^\d{8,14}$/.test(extObj.barcode.trim())
+      ? {
+          source: typeof extObj.source === 'string' ? extObj.source.slice(0, 32) : 'openfoodfacts',
+          barcode: extObj.barcode.trim(),
+          ...(typeof extObj.brands === 'string' && extObj.brands.trim()
+            ? { brands: extObj.brands.trim().slice(0, 120) }
+            : {}),
+          ...(Array.isArray(extObj.categories)
+            ? { categories: toArr(extObj.categories).slice(0, 5) }
+            : {}),
+          ...(typeof extObj.identityMatch === 'string'
+            ? { identityMatch: extObj.identityMatch.slice(0, 40) }
+            : {}),
+          ...(Array.isArray(extObj.offOnlyAllergens)
+            ? { offOnlyAllergens: toArr(extObj.offOnlyAllergens).slice(0, 10) }
+            : {}),
+          ...(Array.isArray(extObj.notes)
+            ? { notes: extObj.notes.filter((x): x is string => typeof x === 'string').slice(0, 4) }
+            : {}),
+        }
+      : undefined;
+
   return {
     mode,
     language,
@@ -153,8 +217,19 @@ export function validateExplainRequest(body: unknown): ExplainRequestPayload {
     findings,
     expiryText: typeof obj.expiryText === 'string' ? obj.expiryText : undefined,
     expiryStatus: typeof obj.expiryStatus === 'string' ? obj.expiryStatus : undefined,
-    sugarPer100g: typeof obj.sugarPer100g === 'number' && Number.isFinite(obj.sugarPer100g) ? obj.sugarPer100g : undefined,
-    sodiumMgPer100g: typeof obj.sodiumMgPer100g === 'number' && Number.isFinite(obj.sodiumMgPer100g) ? obj.sodiumMgPer100g : undefined,
+    sugarPer100g: numOrUndef(obj.sugarPer100g),
+    sodiumMgPer100g: numOrUndef(obj.sodiumMgPer100g),
+    saturatedFatPer100g: numOrUndef(obj.saturatedFatPer100g),
+    cholesterolMgPer100g: numOrUndef(obj.cholesterolMgPer100g),
+    caloriesKcalPer100g: numOrUndef(obj.caloriesKcalPer100g),
+    proteinPer100g: numOrUndef(obj.proteinPer100g),
+    fibrePer100g: numOrUndef(obj.fibrePer100g),
+    calciumMgPer100g: numOrUndef(obj.calciumMgPer100g),
+    ironMgPer100g: numOrUndef(obj.ironMgPer100g),
+    potassiumMgPer100g: numOrUndef(obj.potassiumMgPer100g),
+    servingSizeText: typeof obj.servingSizeText === 'string' ? obj.servingSizeText.slice(0, 60) : undefined,
+    ...(nutritionalBenefits && nutritionalBenefits.length > 0 ? { nutritionalBenefits } : {}),
+    ...(externalVerification ? { externalVerification } : {}),
     profileSummary: {
       allergies: toArr(profileObj.allergies),
       diets: toArr(profileObj.diets),
@@ -175,9 +250,20 @@ function buildSafetyContext(payload: ExplainRequestPayload): string {
       additives: payload.additives,
       expiry: { status: payload.expiryStatus ?? 'unknown', printed: payload.expiryText ?? null },
       nutritionPer100g: {
+        servingSize: payload.servingSizeText ?? null,
         sugarGrams: payload.sugarPer100g ?? null,
         sodiumMg: payload.sodiumMgPer100g ?? null,
+        saturatedFatGrams: payload.saturatedFatPer100g ?? null,
+        cholesterolMg: payload.cholesterolMgPer100g ?? null,
+        caloriesKcal: payload.caloriesKcalPer100g ?? null,
+        proteinGrams: payload.proteinPer100g ?? null,
+        fibreGrams: payload.fibrePer100g ?? null,
+        calciumMg: payload.calciumMgPer100g ?? null,
+        ironMg: payload.ironMgPer100g ?? null,
+        potassiumMg: payload.potassiumMgPer100g ?? null,
       },
+      measuredNutritionalBenefits: payload.nutritionalBenefits ?? [],
+      ...(payload.externalVerification ? { externalVerification: payload.externalVerification } : {}),
       deterministicFindings: payload.findings,
     },
     null,
@@ -189,11 +275,9 @@ export async function generateLanguageAwareExplanation(
   payload: ExplainRequestPayload,
   apiKey: string | undefined = process.env.GEMINI_API_KEY
 ): Promise<ExplainSummaryResponse | ExplainAskResponse> {
-  const compatibleEndpoint = process.env.AI_COMPATIBLE_ENDPOINT?.trim() ?? '';
-  const hasCompatible = isValidHttpEndpoint(compatibleEndpoint);
   const hasGemini = Boolean(apiKey && apiKey.trim().length > 0);
 
-  if (!hasGemini && !hasCompatible) {
+  if (!hasGemini) {
     throw new ExplainServiceError(503, 'GEMINI_NOT_CONFIGURED', 'Gemini API key is not configured on the server.');
   }
 
@@ -204,7 +288,9 @@ export async function generateLanguageAwareExplanation(
     `STRICT SAFETY RULES:`,
     `1. The authoritative classification is already decided by the FoodSafe deterministic safety engine (${payload.verdict.toUpperCase()}). NEVER downgrade, contradict, or soften an AVOID or CAUTION verdict, and NEVER claim a product is guaranteed 100% safe.`,
     `2. Preserve original ingredient names, scientific/chemical terms, E-numbers (e.g., E322, E211, E621), and exact numerical values/units (e.g., 23.5 g/100 g, 408 mg) accurately.`,
-    `3. Communicate calmly like a helpful human nutrition/food-safety guide — no fear-mongering, no exaggerated claims, and no invented ingredients not in the provided scan data.`,
+    `3. Communicate calmly like a helpful human nutrition/food-safety guide — no fear-mongering, no exaggerated claims, and no invented ingredients or nutrition quantities not in the provided scan data.`,
+    `4. Treat health preferences strictly as informational label checks. Never present any health flag as a medical diagnosis, and never generate clinical or medical treatment advice.`,
+    `5. If measuredNutritionalBenefits are present, you may briefly note those verified beneficial nutrients objectively (without claiming "rich in" unless tier is "rich", and without overshadowing AVOID/CAUTION risks).`,
   ].join('\n');
 
   const contextJson = buildSafetyContext(payload);
@@ -263,30 +349,6 @@ export async function generateLanguageAwareExplanation(
         clearTimeout(timer);
         lastError = err;
       }
-    }
-  }
-
-  if (hasCompatible) {
-    try {
-      const parsed = await callOpenAiCompatibleJson({ prompt });
-      const fallbackModel = process.env.AI_COMPATIBLE_MODEL?.trim() || 'openai-compatible';
-      if (payload.mode === 'ask') {
-        const answer = typeof parsed.answer === 'string' ? parsed.answer.trim() : '';
-        if (!answer) throw new Error('Empty answer');
-        return { answer, language: payload.language, model: fallbackModel };
-      }
-      return {
-        summary: typeof parsed.summary === 'string' ? parsed.summary.trim() : '',
-        whyClassification: typeof parsed.whyClassification === 'string' ? parsed.whyClassification.trim() : '',
-        ingredientNotes: Array.isArray(parsed.ingredientNotes)
-          ? parsed.ingredientNotes.filter((x): x is string => typeof x === 'string').slice(0, 4)
-          : [],
-        guidance: typeof parsed.guidance === 'string' ? parsed.guidance.trim() : '',
-        language: payload.language,
-        model: fallbackModel,
-      };
-    } catch (err) {
-      lastError = err;
     }
   }
 

@@ -16,10 +16,7 @@ import {
   syncPendingScans,
   toSyncSummaryPayload,
 } from '../src/lib/sync.ts';
-import {
-  getAiProviderStatus,
-  isValidHttpEndpoint,
-} from '../server/aiProvider.ts';
+import { getAiProviderStatus } from '../server/aiProvider.ts';
 import {
   generateLanguageAwareExplanation,
   validateExplainRequest,
@@ -265,21 +262,19 @@ describe('Offline analysis, ingredient reference DB, PWA assets, sync, and modul
     assert.equal(stored[0].productName, 'Updated Bar');
   });
 
-  it('Reports modular AI provider status and handles missing AI keys gracefully', async () => {
-    assert.equal(isValidHttpEndpoint('https://api.example.com/v1/chat/completions'), true);
-    assert.equal(isValidHttpEndpoint('ftp://invalid'), false);
-
+  it('Reports Gemini + local AI provider status and handles missing AI keys gracefully', async () => {
     assert.deepEqual(getAiProviderStatus({}), {
       aiAvailable: false,
       geminiConfigured: false,
-      openAiCompatibleConfigured: false,
       provider: 'local',
     });
 
-    assert.equal(
-      getAiProviderStatus({ AI_COMPATIBLE_ENDPOINT: 'https://llm.local/v1/chat/completions' }).provider,
-      'openai-compatible'
-    );
+    assert.deepEqual(getAiProviderStatus({ GEMINI_API_KEY: 'test-gemini-key' }), {
+      aiAvailable: true,
+      geminiConfigured: true,
+      provider: 'gemini',
+      fallbackProvider: 'local',
+    });
 
     const payload = validateExplainRequest({
       mode: 'summary',
@@ -291,16 +286,10 @@ describe('Offline analysis, ingredient reference DB, PWA assets, sync, and modul
       findings: [],
     });
 
-    const prevEndpoint = process.env.AI_COMPATIBLE_ENDPOINT;
-    delete process.env.AI_COMPATIBLE_ENDPOINT;
-    try {
-      await assert.rejects(
-        () => generateLanguageAwareExplanation(payload, ''),
-        /GEMINI_NOT_CONFIGURED|not configured/i
-      );
-    } finally {
-      if (prevEndpoint !== undefined) process.env.AI_COMPATIBLE_ENDPOINT = prevEndpoint;
-    }
+    await assert.rejects(
+      () => generateLanguageAwareExplanation(payload, ''),
+      /GEMINI_NOT_CONFIGURED|not configured/i
+    );
   });
 
   it('Maintains full translation key parity for V2.1 offline, PWA, and ingredient keys across en, kn, hi, and ta', () => {

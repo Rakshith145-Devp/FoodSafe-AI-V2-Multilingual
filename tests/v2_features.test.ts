@@ -10,15 +10,23 @@ import {
 } from '../src/data/ingredients.ts';
 import { SAMPLES } from '../src/data/samples.ts';
 import { createScanResult, summarizeAllergens } from '../src/lib/analysis.ts';
+import { isValidGtinCheckDigit, normalizeBarcodeCandidate } from '../src/lib/barcode.ts';
 import { evaluateLabelCompleteness } from '../src/lib/completeness.ts';
 import { compareProducts } from '../src/lib/compare.ts';
-import { buildSupplementaryScanFromOff } from '../src/lib/openfoodfacts.ts';
+import { buildExplainRequestPayload } from '../src/lib/explain.ts';
+import {
+  attachOpenFoodFactsCrossCheck,
+  buildSupplementaryScanFromOff,
+  compareOffWithLabel,
+} from '../src/lib/openfoodfacts.ts';
+import { validateExplainRequest } from '../server/explain.ts';
 import {
   OpenFoodFactsError,
   clearOpenFoodFactsCacheAndLimits,
   lookupOpenFoodFactsProduct,
   mapOffApiResponse,
   validateBarcode,
+  type ExternalProductCacheAdapter,
 } from '../server/openfoodfacts.ts';
 import type { Profile } from '../src/types.ts';
 
@@ -200,7 +208,7 @@ describe('FoodSafe AI V2 dictionaries, FSSAI labels, Open Food Facts, and Featur
     assert.equal(comparison.sugar.lower, 'unknown');
   });
 
-  it('Open Food Facts server module validates barcodes, maps ODbL attribution, caches responses, and enforces rate limits', async () => {
+  it('Open Food Facts API v3 validates barcodes, caches L1/L2, handles v3 failure status, and enforces rate limits', async () => {
     clearOpenFoodFactsCacheAndLimits();
 
     assert.equal(validateBarcode('3017620422003'), '3017620422003');
@@ -208,21 +216,33 @@ describe('FoodSafe AI V2 dictionaries, FSSAI labels, Open Food Facts, and Featur
     assert.throws(() => validateBarcode('abc123'), OpenFoodFactsError);
     assert.throws(() => validateBarcode('1234'), OpenFoodFactsError);
 
+    // GTIN check digit validation accepts valid EAN-13 and rejects altered check digits
+    assert.equal(isValidGtinCheckDigit('3017620422003'), true);
+    assert.equal(normalizeBarcodeCandidate('3017-6204-22003'), '3017620422003');
+    assert.equal(isValidGtinCheckDigit('3017620422004'), false);
+    assert.equal(normalizeBarcodeCandidate('3017620422004'), null);
+
     let fetchCalls = 0;
     const mockFetch: typeof fetch = async (input, init) => {
       fetchCalls += 1;
       const headers = new Headers(init?.headers);
       assert.match(headers.get('User-Agent') ?? '', /^FoodSafeAI\/2\.0/);
-      assert.match(String(input), /\/api\/v2\/product\/3017620422003\.json/);
+      assert.match(String(input), /\/api\/v3\/product\/3017620422003\.json\?fields=/);
 
       return new Response(
         JSON.stringify({
-          status: 1,
+          status: 'success',
+          status_id: 'success',
           product: {
             code: '3017620422003',
             product_name_en: 'Hazelnut Spread',
             brands: 'Ferrero',
             quantity: '400 g',
+            serving_size: '15 g',
+            categories: 'Spreads, Sweet spreads, Hazelnut spreads',
+            categories_tags: ['en:spreads', 'en:sweet-spreads'],
+            nutriscore_grade: 'e',
+            nova_group: 4,
             ingredients_text_en: 'Sugar, palm oil, hazelnuts, skimmed milk powder, soy lecithin.',
             allergens_tags: ['en:milk', 'en:soybeans', 'en:nuts'],
             traces_tags: ['en:gluten'],
@@ -230,6 +250,10 @@ describe('FoodSafe AI V2 dictionaries, FSSAI labels, Open Food Facts, and Featur
             nutriments: {
               sugars_100g: 56.3,
               salt_100g: 0.107,
+              'saturated-fat_100g': 10.6,
+              'trans-fat_100g': 0.1,
+              proteins_100g: 6.3,
+              fiber_100g: 3.4,
               'energy-kcal_100g': 539,
             },
             image_front_url: 'https://images.openfoodfacts.org/images/products/front.jpg',
@@ -239,27 +263,121 @@ describe('FoodSafe AI V2 dictionaries, FSSAI labels, Open Food Facts, and Featur
       );
     };
 
-    const first = await lookupOpenFoodFactsProduct('3017620422003', mockFetch);
+    const upsertedBarcodes: string[] = [];
+    const memoryL2Store = new Map<string, ReturnType<typeof mapOffApiResponse>>();
+    const mockCacheAdapter: ExternalProductCacheAdapter = {
+      async getFresh(barcode) {
+        const hit = memoryL2Store.get(barcode);
+        return hit ? { ...hit, cached: true, cacheSource: 'supabase' } : null;
+      },
+      async upsert(product) {
+        upsertedBarcodes.push(product.barcode);
+        memoryL2Store.set(product.barcode, product);
+      },
+    };
+
+    const first = await lookupOpenFoodFactsProduct('3017620422003', mockFetch, undefined, mockCacheAdapter);
     assert.equal(first.cached, false);
+    assert.equal(first.cacheSource, 'live');
+    assert.equal(first.apiVersion, 'v3');
     assert.equal(first.productName, 'Hazelnut Spread');
+    assert.deepEqual(first.categories, ['Spreads', 'Sweet spreads', 'Hazelnut spreads']);
+    assert.equal(first.nutriscoreGrade, 'e');
+    assert.equal(first.novaGroup, 4);
     assert.equal(first.nutriments.sugarsPer100g, 56.3);
+    assert.equal(first.nutriments.transFatPer100g, 0.1);
+    assert.equal(first.nutriments.servingSizeText, '15 g');
     assert.equal(first.attribution.license, 'Open Database License (ODbL)');
     assert.equal(first.attribution.imageLicense, 'Creative Commons Attribution ShareAlike (CC-BY-SA)');
+    assert.deepEqual(upsertedBarcodes, ['3017620422003']);
 
-    // Second request uses cache without hitting upstream again
-    const second = await lookupOpenFoodFactsProduct('3017620422003', mockFetch);
+    // Second request uses L1 memory cache without hitting upstream again
+    const second = await lookupOpenFoodFactsProduct('3017620422003', mockFetch, undefined, mockCacheAdapter);
     assert.equal(second.cached, true);
+    assert.equal(second.cacheSource, 'memory');
     assert.equal(fetchCalls, 1);
 
-    // Supplementary scan conversion keeps expiry unknown (never invents package expiry)
+    // Clearing L1 memory cache hits L2 Supabase adapter without calling upstream fetch
+    clearOpenFoodFactsCacheAndLimits();
+    const l2Hit = await lookupOpenFoodFactsProduct('3017620422003', mockFetch, undefined, mockCacheAdapter);
+    assert.equal(l2Hit.cached, true);
+    assert.equal(l2Hit.cacheSource, 'supabase');
+    assert.equal(fetchCalls, 1);
+
+    // Supplementary scan conversion hydrates verified nutrition and keeps expiry unknown
     const scan = buildSupplementaryScanFromOff(first, FULL_PROFILE);
     assert.equal(scan.source, 'openfoodfacts');
     assert.equal(scan.extracted.expiry.status, 'unknown');
+    assert.equal(scan.extracted.sugarPer100g, 56.3);
+    assert.equal(scan.extracted.proteinPer100g, 6.3);
     assert.ok(scan.extracted.flags.some((f) => f.allergen === 'milk'));
+
+    // Cross-check comparison preserves scanned label as primary and flags OFF-only allergens / nutrition diffs
+    const labelScan = createScanResult({
+      rawText: [
+        'HAZELNUT SPREAD',
+        'Barcode 3017620422003',
+        'INGREDIENTS: Sugar, palm oil, hazelnuts, skimmed milk powder, sesame.',
+        'Nutrition per 100 g: Sugar 48.0 g, Sodium 42 mg, Protein 6.4 g.',
+      ].join('\n'),
+      source: 'ocr',
+      confidence: 92,
+      profile: FULL_PROFILE,
+      fallbackName: 'Hazelnut Spread',
+    });
+    labelScan.extracted.detectedBarcode = '3017620422003';
+
+    const enriched = attachOpenFoodFactsCrossCheck(labelScan, first);
+    assert.equal(enriched.extracted.sugarPer100g, 48); // Primary scanned label never overwritten
+    assert.equal(enriched.offCrossCheck?.identityMatch, 'verified_barcode');
+    assert.ok(enriched.offCrossCheck?.offOnlyAllergens.includes('soy'));
+    assert.ok(enriched.offCrossCheck?.offOnlyAllergens.includes('gluten'));
+    const sugarComp = enriched.offCrossCheck?.nutritionComparisons.find((c) => c.metric === 'sugar');
+    assert.equal(sugarComp?.labelValue, 48);
+    assert.equal(sugarComp?.offValue, 56.3);
+    assert.equal(sugarComp?.status, 'differs');
+    const fibreComp = enriched.offCrossCheck?.nutritionComparisons.find((c) => c.metric === 'fibre');
+    assert.equal(fibreComp?.status, 'off_only_supplement');
+
+    // Sanitized AI explain payload carries non-PII externalVerification and omits private custom notes
+    const explainPayload = buildExplainRequestPayload(
+      enriched,
+      {
+        ...FULL_PROFILE,
+        customPreferences: [
+          {
+            id: 'c1',
+            name: 'Private Doctor Note Rule',
+            category: 'allergy',
+            avoidIngredients: ['sesame'],
+            preferredIngredients: [],
+            nutrientRules: [],
+            notes: 'Secret private medical note',
+          },
+        ],
+      },
+      'en'
+    );
+    assert.equal(explainPayload.externalVerification?.barcode, '3017620422003');
+    assert.equal(explainPayload.externalVerification?.identityMatch, 'verified_barcode');
+    const validatedExplain = validateExplainRequest(explainPayload);
+    assert.equal(validatedExplain.externalVerification?.source, 'openfoodfacts');
+    assert.ok(!JSON.stringify(validatedExplain).includes('Secret private medical note'));
+
+    // Mismatched product identity produces mismatch_warning when barcode is absent and names differ
+    const unrelatedScan = createScanResult({
+      rawText: 'PLAIN OATMEAL\nINGREDIENTS: Oats, Water.',
+      source: 'ocr',
+      confidence: 95,
+      profile: FULL_PROFILE,
+      fallbackName: 'Plain Oatmeal',
+    });
+    const mismatchReport = compareOffWithLabel(unrelatedScan, first);
+    assert.equal(mismatchReport.identityMatch, 'mismatch_warning');
 
     // Mapper unit test for direct sodium_100g
     const mapped = mapOffApiResponse('8901058000000', {
-      status: 1,
+      status: 'success',
       product: {
         product_name: 'Noodles',
         nutriments: { sodium_100g: 0.85, sugars_100g: 2.5 },
@@ -268,18 +386,38 @@ describe('FoodSafe AI V2 dictionaries, FSSAI labels, Open Food Facts, and Featur
     assert.equal(mapped.nutriments.sodiumMgPer100g, 850);
     assert.equal(mapped.nutriments.sugarsPer100g, 2.5);
 
+    // v3 status: 'failure' returns 404 and caches negative lookup to avoid repeated upstream calls
+    clearOpenFoodFactsCacheAndLimits();
+    let missingCalls = 0;
+    const v3FailureFetch: typeof fetch = async () => {
+      missingCalls += 1;
+      return new Response(JSON.stringify({ status: 'failure', status_id: 'failure' }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+    await assert.rejects(
+      () => lookupOpenFoodFactsProduct('8901058000999', v3FailureFetch, undefined, null),
+      (err: unknown) => err instanceof OpenFoodFactsError && err.status === 404
+    );
+    await assert.rejects(
+      () => lookupOpenFoodFactsProduct('8901058000999', v3FailureFetch, undefined, null),
+      (err: unknown) => err instanceof OpenFoodFactsError && err.status === 404
+    );
+    assert.equal(missingCalls, 1);
+
     // Rate limiting kicks in after 12 unique uncached requests/min
     clearOpenFoodFactsCacheAndLimits();
     const notFoundFetch: typeof fetch = async () =>
       new Response(JSON.stringify({ status: 0 }), { status: 404 });
     for (let i = 0; i < 12; i++) {
       await assert.rejects(
-        () => lookupOpenFoodFactsProduct(`89010580001${String(i).padStart(2, '0')}`, notFoundFetch),
+        () => lookupOpenFoodFactsProduct(`89010580001${String(i).padStart(2, '0')}`, notFoundFetch, undefined, null),
         (err: unknown) => err instanceof OpenFoodFactsError && err.status === 404
       );
     }
     await assert.rejects(
-      () => lookupOpenFoodFactsProduct('8901058000199', notFoundFetch),
+      () => lookupOpenFoodFactsProduct('8901058000199', notFoundFetch, undefined, null),
       (err: unknown) => err instanceof OpenFoodFactsError && err.status === 429
     );
   });
@@ -312,12 +450,26 @@ describe('FoodSafe AI V2 dictionaries, FSSAI labels, Open Food Facts, and Featur
     const en = readLocale('en');
     const locales = ['kn', 'hi', 'ta'].map((c) => ({ code: c, data: readLocale(c) }));
 
+    const collectKeys = (obj: unknown, prefix = ''): string[] => {
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return [];
+      const keys: string[] = [];
+      for (const [k, v] of Object.entries(obj as Record<string, unknown>)) {
+        const next = prefix ? `${prefix}.${k}` : k;
+        if (v && typeof v === 'object' && !Array.isArray(v)) {
+          keys.push(...collectKeys(v, next));
+        } else {
+          keys.push(next);
+        }
+      }
+      return keys.sort();
+    };
+
     const namespaces = ['explainIngredients', 'completenessChecker', 'openFoodFacts', 'compare'];
     for (const ns of namespaces) {
-      const enKeys = Object.keys(en[ns] ?? {}).sort();
+      const enKeys = collectKeys(en[ns] ?? {});
       assert.ok(enKeys.length > 0, `Missing namespace ${ns} in en.json`);
       for (const { code, data } of locales) {
-        const locKeys = Object.keys(data[ns] ?? {}).sort();
+        const locKeys = collectKeys(data[ns] ?? {});
         assert.deepEqual(locKeys, enKeys, `Namespace ${ns} keys mismatch in ${code}.json`);
       }
     }

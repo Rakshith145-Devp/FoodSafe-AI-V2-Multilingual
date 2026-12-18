@@ -13,15 +13,29 @@ import {
   validateExplainRequest,
 } from './server/explain.ts';
 import {
+  SupabaseAuthError,
+  createUserScopedSupabaseClient,
+  getSupabasePublicConfig,
+  isSupabaseServerConfigured,
+  verifySupabaseBearerToken,
+} from './server/supabase.ts';
+import {
   SyncServiceError,
-  listSyncedScans,
-  upsertSyncedScans,
+  deleteSyncedScanFromSupabase,
+  listSyncedScansFromSupabase,
+  upsertSyncedScansToSupabase,
   validateSyncPushRequest,
 } from './server/sync.ts';
 import {
   OpenFoodFactsError,
   lookupOpenFoodFactsProduct,
 } from './server/openfoodfacts.ts';
+import {
+  ProfileServiceError,
+  fetchProfileFromSupabase,
+  upsertProfileToSupabase,
+  validateProfilePayload,
+} from './server/profile.ts';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PORT = 3000;
@@ -40,7 +54,65 @@ export function createApp() {
       aiAvailable: status.aiAvailable,
       provider: status.provider,
       fallbackProvider: status.fallbackProvider,
+      supabaseConfigured: isSupabaseServerConfigured(),
     });
+  });
+
+  app.get('/api/auth/config', (_req, res) => {
+    res.json({
+      ok: true,
+      ...getSupabasePublicConfig(),
+    });
+  });
+
+  app.get('/api/auth/session', async (req, res) => {
+    try {
+      const auth = await verifySupabaseBearerToken(req.headers.authorization);
+      res.json({
+        ok: true,
+        user: {
+          id: auth.userId,
+          email: auth.email,
+        },
+      });
+    } catch (err) {
+      if (err instanceof SupabaseAuthError) {
+        res.status(err.status).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      res.status(500).json({ ok: false, code: 'INTERNAL_ERROR', error: 'Could not verify user session.' });
+    }
+  });
+
+  app.get('/api/profile', async (req, res) => {
+    try {
+      const auth = await verifySupabaseBearerToken(req.headers.authorization);
+      const supabase = createUserScopedSupabaseClient(auth.accessToken);
+      const profile = await fetchProfileFromSupabase(supabase, auth.userId);
+      res.json({ ok: true, profile });
+    } catch (err) {
+      if (err instanceof SupabaseAuthError || err instanceof ProfileServiceError) {
+        res.status(err.status).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      res.status(500).json({ ok: false, code: 'INTERNAL_ERROR', error: 'Could not load user profile.' });
+    }
+  });
+
+  app.put('/api/profile', async (req, res) => {
+    try {
+      const auth = await verifySupabaseBearerToken(req.headers.authorization);
+      const validated = validateProfilePayload(req.body);
+      const supabase = createUserScopedSupabaseClient(auth.accessToken);
+      const saved = await upsertProfileToSupabase(supabase, auth.userId, validated);
+      res.json({ ok: true, profile: saved });
+    } catch (err) {
+      if (err instanceof SupabaseAuthError || err instanceof ProfileServiceError) {
+        res.status(err.status).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      res.status(500).json({ ok: false, code: 'INTERNAL_ERROR', error: 'Could not save user profile.' });
+    }
   });
 
   app.post('/api/scan/vision', async (req, res) => {
@@ -103,12 +175,23 @@ export function createApp() {
     }
   });
 
-  app.get('/api/sync/scans', (req, res) => {
+  app.get('/api/sync/scans', async (req, res) => {
     try {
-      const records = listSyncedScans(req.query.ownerId);
+      const auth = await verifySupabaseBearerToken(req.headers.authorization);
+      const requestedOwner = typeof req.query.ownerId === 'string' ? req.query.ownerId.trim() : '';
+      if (requestedOwner && requestedOwner !== auth.userId) {
+        res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN_OWNER',
+          error: 'You can only read your own synchronized scan history.',
+        });
+        return;
+      }
+      const supabase = createUserScopedSupabaseClient(auth.accessToken);
+      const records = await listSyncedScansFromSupabase(supabase, auth.userId);
       res.json({ ok: true, records });
     } catch (err) {
-      if (err instanceof SyncServiceError) {
+      if (err instanceof SupabaseAuthError || err instanceof SyncServiceError) {
         res.status(err.status).json({ ok: false, code: err.code, error: err.message });
         return;
       }
@@ -116,17 +199,57 @@ export function createApp() {
     }
   });
 
-  app.post('/api/sync/scans', (req, res) => {
+  app.post('/api/sync/scans', async (req, res) => {
     try {
+      const auth = await verifySupabaseBearerToken(req.headers.authorization);
       const { ownerId, records } = validateSyncPushRequest(req.body);
-      const result = upsertSyncedScans(ownerId, records);
+      if (ownerId !== auth.userId) {
+        res.status(403).json({
+          ok: false,
+          code: 'FORBIDDEN_OWNER',
+          error: 'You can only synchronize scans for your own account.',
+        });
+        return;
+      }
+      const supabase = createUserScopedSupabaseClient(auth.accessToken);
+      const result = await upsertSyncedScansToSupabase(supabase, auth.userId, records);
       res.json({ ok: true, ...result });
     } catch (err) {
-      if (err instanceof SyncServiceError) {
+      if (err instanceof SupabaseAuthError || err instanceof SyncServiceError) {
         res.status(err.status).json({ ok: false, code: err.code, error: err.message });
         return;
       }
       res.status(500).json({ ok: false, code: 'INTERNAL_ERROR', error: 'Could not synchronize scan records.' });
+    }
+  });
+
+  app.delete('/api/sync/scans/:id', async (req, res) => {
+    try {
+      const auth = await verifySupabaseBearerToken(req.headers.authorization);
+      const supabase = createUserScopedSupabaseClient(auth.accessToken);
+      await deleteSyncedScanFromSupabase(supabase, auth.userId, req.params.id);
+      res.json({ ok: true });
+    } catch (err) {
+      if (err instanceof SupabaseAuthError || err instanceof SyncServiceError) {
+        res.status(err.status).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      res.status(500).json({ ok: false, code: 'INTERNAL_ERROR', error: 'Could not delete cloud scan record.' });
+    }
+  });
+
+  app.delete('/api/sync/scans', async (req, res) => {
+    try {
+      const auth = await verifySupabaseBearerToken(req.headers.authorization);
+      const supabase = createUserScopedSupabaseClient(auth.accessToken);
+      await deleteSyncedScanFromSupabase(supabase, auth.userId);
+      res.json({ ok: true });
+    } catch (err) {
+      if (err instanceof SupabaseAuthError || err instanceof SyncServiceError) {
+        res.status(err.status).json({ ok: false, code: err.code, error: err.message });
+        return;
+      }
+      res.status(500).json({ ok: false, code: 'INTERNAL_ERROR', error: 'Could not clear cloud scan records.' });
     }
   });
 

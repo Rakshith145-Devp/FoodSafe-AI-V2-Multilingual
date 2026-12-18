@@ -4,65 +4,18 @@ import {
   Check,
   Cloud,
   Globe,
-  HeartPulse,
-  Leaf,
   LogIn,
   LogOut,
   RefreshCw,
-  ShieldCheck,
   UserRound,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
+import ProfileBuilderSection from '@/components/ProfileBuilderSection';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { SUPPORTED_LANGUAGES } from '@/i18n/languages';
+import { normalizeProfile } from '@/lib/profileBuilder';
 import { Card, LanguageSelector, SectionTitle, cn } from '@/lib/ui';
-import type { AllergenId, AuthUser, ConnectionMode, DietId, HealthId, LanguageCode, Profile } from '@/types';
-
-const ALLERGEN_IDS: AllergenId[] = ['milk', 'soy', 'peanuts', 'gluten'];
-const DIET_IDS: DietId[] = ['vegan', 'lactose-free', 'gluten-free'];
-const HEALTH_IDS: HealthId[] = ['diabetes', 'hypertension'];
-
-function ToggleTile({
-  selected,
-  label,
-  desc,
-  onClick,
-}: {
-  selected: boolean;
-  label: string;
-  desc: string;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={cn(
-        'min-h-[68px] w-full rounded-xl border p-3.5 text-left transition-all duration-150',
-        selected
-          ? 'border-[#1E4D3B] bg-[#EEF5F0] ring-1 ring-[#1E4D3B]'
-          : 'border-[#DCE2DA] bg-white hover:border-[#7CA18C] hover:bg-[#FAF9F6]'
-      )}
-    >
-      <div className="flex items-center justify-between gap-2">
-        <span className={cn('text-sm font-semibold', selected ? 'text-[#1E4D3B]' : 'text-[#1B2420]')}>
-          {label}
-        </span>
-        <span
-          className={cn(
-            'flex h-5 w-5 shrink-0 items-center justify-center rounded-full border transition-colors',
-            selected ? 'border-[#1E4D3B] bg-[#1E4D3B] text-white' : 'border-[#C7D0C9] bg-white'
-          )}
-        >
-          {selected && <Check className="h-3.5 w-3.5" />}
-        </span>
-      </div>
-      <p className={cn('mt-1 text-xs leading-relaxed', selected ? 'text-[#2B5D49]' : 'text-[#526058]')}>
-        {desc}
-      </p>
-    </button>
-  );
-}
+import type { AuthUser, ConnectionMode, LanguageCode, Profile } from '@/types';
 
 interface Props {
   profile: Profile;
@@ -102,15 +55,12 @@ export default function ProfileScreen({
   onOpenAbout,
 }: Props) {
   const { t } = useTranslation();
-  const [draft, setDraft] = useState<Profile>(profile);
+  const [draft, setDraft] = useState<Profile>(() => normalizeProfile(profile));
   const [saved, setSaved] = useState(false);
 
   useEffect(() => {
-    setDraft(profile);
+    setDraft(normalizeProfile(profile));
   }, [profile]);
-
-  const toggle = <T,>(list: T[], v: T): T[] =>
-    list.includes(v) ? list.filter((x) => x !== v) : [...list, v];
 
   const isLocalPaused = localOnlyMode || connectionMode === 'offline-local';
   const connectionLabel = localOnlyMode
@@ -341,71 +291,17 @@ export default function ProfileScreen({
         </div>
 
         <div className="space-y-6 lg:col-span-7">
-          <Card className="p-6">
-            <SectionTitle
-              icon={<ShieldCheck className="h-5 w-5 text-[#1E4D3B]" />}
-              title={t('profile.allergiesTitle')}
-              subtitle={t('profile.allergiesSubtitle')}
-            />
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {ALLERGEN_IDS.map((id) => (
-                <ToggleTile
-                  key={id}
-                  label={t(`profile.allergens.${id}.label`)}
-                  desc={t(`profile.allergens.${id}.desc`)}
-                  selected={draft.allergies.includes(id)}
-                  onClick={() => {
-                    setDraft({ ...draft, allergies: toggle(draft.allergies, id) });
-                    setSaved(false);
-                  }}
-                />
-              ))}
-            </div>
-          </Card>
-
-          <Card className="p-6">
-            <SectionTitle
-              icon={<Leaf className="h-5 w-5 text-[#1E4D3B]" />}
-              title={t('profile.dietsTitle')}
-              subtitle={t('profile.dietsSubtitle')}
-            />
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-              {DIET_IDS.map((id) => (
-                <ToggleTile
-                  key={id}
-                  label={t(`profile.diets.${id}.label`)}
-                  desc={t(`profile.diets.${id}.desc`)}
-                  selected={draft.diets.includes(id)}
-                  onClick={() => {
-                    setDraft({ ...draft, diets: toggle(draft.diets, id) });
-                    setSaved(false);
-                  }}
-                />
-              ))}
-            </div>
-          </Card>
-
-          <Card className="p-6">
-            <SectionTitle
-              icon={<HeartPulse className="h-5 w-5 text-[#1E4D3B]" />}
-              title={t('profile.healthTitle')}
-              subtitle={t('profile.healthSubtitle')}
-            />
-            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-              {HEALTH_IDS.map((id) => (
-                <ToggleTile
-                  key={id}
-                  label={t(`profile.health.${id}.label`)}
-                  desc={t(`profile.health.${id}.desc`)}
-                  selected={draft.health.includes(id)}
-                  onClick={() => {
-                    setDraft({ ...draft, health: toggle(draft.health, id) });
-                    setSaved(false);
-                  }}
-                />
-              ))}
-            </div>
-          </Card>
+          <ProfileBuilderSection
+            draft={draft}
+            onChangeDraft={(next) => {
+              setDraft(next);
+              setSaved(false);
+            }}
+            onPersistImmediate={(next) => {
+              onSave({ ...next, language, syncConsent });
+              setSaved(true);
+            }}
+          />
 
           <button
             type="button"
