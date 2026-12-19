@@ -1,4 +1,30 @@
-import type { ScanResult } from '@/types';
+import type {
+  Additive,
+  ExtractedLabel,
+  Finding,
+  OffCrossCheckReport,
+  OpenFoodFactsProduct,
+  ScanResult,
+} from '@/types';
+
+export interface SyncAdditivePayload {
+  code: string;
+  name: string;
+  note: string;
+  concern: boolean;
+  ins: string | null;
+  commonName: string | null;
+  functionClass: string | null;
+  source: string | null;
+  relatedAllergen: Additive['relatedAllergen'] | null;
+}
+
+export interface SyncExpiryCandidatePayload {
+  raw: string;
+  kind: NonNullable<ExtractedLabel['expiry']['candidates']>[number]['kind'];
+  iso: string | null;
+  precision: 'day' | 'month' | null;
+}
 
 export interface SyncScanSummaryPayload {
   id: string;
@@ -7,33 +33,60 @@ export interface SyncScanSummaryPayload {
   updatedAt: string;
   productName: string;
   source: ScanResult['source'];
-  ocrConfidence?: number;
+  ocrConfidence: number | null;
   verdict: ScanResult['verdict'];
-  correctedManually?: boolean;
+  correctedManually: boolean;
   extracted: {
     ingredients: string[];
     declaredContains: ScanResult['extracted']['declaredContains'];
     mayContain: ScanResult['extracted']['mayContain'];
-    additives: ScanResult['extracted']['additives'];
+    rawDeclaredTerms: string[];
+    rawMayTerms: string[];
+    additives: SyncAdditivePayload[];
+    additivesReliable: boolean | null;
     expiry: {
-      iso?: string;
+      iso: string | null;
       status: ScanResult['extracted']['expiry']['status'];
-      text?: string;
+      text: string | null;
+      labelType: ExtractedLabel['expiry']['labelType'] | null;
+      precision: ExtractedLabel['expiry']['precision'] | null;
+      note: string | null;
+      candidates: SyncExpiryCandidatePayload[];
     };
-    sugarPer100g?: number;
-    sodiumMgPer100g?: number;
-    saturatedFatPer100g?: number;
-    cholesterolMgPer100g?: number;
-    caloriesKcalPer100g?: number;
-    proteinPer100g?: number;
-    fibrePer100g?: number;
-    calciumMgPer100g?: number;
-    ironMgPer100g?: number;
-    potassiumMgPer100g?: number;
-    servingSizeText?: string;
-    analysisCompleteness?: ScanResult['extracted']['analysisCompleteness'];
+    mrp: {
+      text: string;
+      amount: number | null;
+      currency: string | null;
+    } | null;
+    manufacturingDate: {
+      text: string;
+      iso: string | null;
+      precision: 'day' | 'month' | null;
+      kind: 'mfg' | 'packed';
+    } | null;
+    shelfLife: string | null;
+    sugarPer100g: number | null;
+    sodiumMgPer100g: number | null;
+    saturatedFatPer100g: number | null;
+    transFatPer100g: number | null;
+    cholesterolMgPer100g: number | null;
+    caloriesKcalPer100g: number | null;
+    proteinPer100g: number | null;
+    fibrePer100g: number | null;
+    calciumMgPer100g: number | null;
+    ironMgPer100g: number | null;
+    potassiumMgPer100g: number | null;
+    servingSizeText: string | null;
+    warnings: string[];
+    unreadableFields: string[];
+    extractionNotes: string[];
+    analysisCompleteness: ScanResult['extracted']['analysisCompleteness'] | null;
+    detectedBarcode: string | null;
   };
+  findings: Finding[];
   findingsCount: number;
+  openFoodFacts: OpenFoodFactsProduct | null;
+  offCrossCheck: OffCrossCheckReport | null;
   aiExplanations?: ScanResult['aiExplanations'];
 }
 
@@ -56,6 +109,14 @@ export interface SyncBatchOutcome {
   error?: string;
 }
 
+function nullableNum(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) ? v : null;
+}
+
+function nullableStr(v: unknown): string | null {
+  return typeof v === 'string' && v.trim() ? v.trim() : null;
+}
+
 export function prepareScanForSave(
   scan: ScanResult,
   opts: { ownerId: string; syncConsent: boolean }
@@ -71,6 +132,26 @@ export function prepareScanForSave(
 }
 
 export function toSyncSummaryPayload(scan: ScanResult, ownerId: string): SyncScanSummaryPayload {
+  const ext = scan.extracted;
+  const additives: SyncAdditivePayload[] = (ext.additives ?? []).map((a) => ({
+    code: a.code,
+    name: a.name,
+    note: a.note ?? '',
+    concern: Boolean(a.concern),
+    ins: nullableStr(a.ins),
+    commonName: nullableStr(a.commonName),
+    functionClass: nullableStr(a.functionClass),
+    source: nullableStr(a.source),
+    relatedAllergen: a.relatedAllergen ?? null,
+  }));
+
+  const expiryCandidates: SyncExpiryCandidatePayload[] = (ext.expiry.candidates ?? []).map((c) => ({
+    raw: c.raw,
+    kind: c.kind,
+    iso: nullableStr(c.iso),
+    precision: c.precision ?? null,
+  }));
+
   return {
     id: scan.id,
     ownerId: scan.ownerId ?? ownerId,
@@ -78,33 +159,64 @@ export function toSyncSummaryPayload(scan: ScanResult, ownerId: string): SyncSca
     updatedAt: scan.updatedAt ?? scan.createdAt,
     productName: scan.productName,
     source: scan.source,
-    ocrConfidence: scan.ocrConfidence,
+    ocrConfidence: nullableNum(scan.ocrConfidence),
     verdict: scan.verdict,
-    correctedManually: scan.correctedManually,
+    correctedManually: Boolean(scan.correctedManually),
     extracted: {
-      ingredients: scan.extracted.ingredients,
-      declaredContains: scan.extracted.declaredContains,
-      mayContain: scan.extracted.mayContain,
-      additives: scan.extracted.additives,
+      ingredients: ext.ingredients ?? [],
+      declaredContains: ext.declaredContains ?? [],
+      mayContain: ext.mayContain ?? [],
+      rawDeclaredTerms: ext.rawDeclaredTerms ?? [],
+      rawMayTerms: ext.rawMayTerms ?? [],
+      additives,
+      additivesReliable: typeof ext.additivesReliable === 'boolean' ? ext.additivesReliable : null,
       expiry: {
-        iso: scan.extracted.expiry.iso,
-        status: scan.extracted.expiry.status,
-        text: scan.extracted.expiry.text,
+        iso: nullableStr(ext.expiry.iso),
+        status: ext.expiry.status,
+        text: nullableStr(ext.expiry.text),
+        labelType: ext.expiry.labelType ?? null,
+        precision: ext.expiry.precision ?? null,
+        note: nullableStr(ext.expiry.note),
+        candidates: expiryCandidates,
       },
-      sugarPer100g: scan.extracted.sugarPer100g,
-      sodiumMgPer100g: scan.extracted.sodiumMgPer100g,
-      saturatedFatPer100g: scan.extracted.saturatedFatPer100g,
-      cholesterolMgPer100g: scan.extracted.cholesterolMgPer100g,
-      caloriesKcalPer100g: scan.extracted.caloriesKcalPer100g,
-      proteinPer100g: scan.extracted.proteinPer100g,
-      fibrePer100g: scan.extracted.fibrePer100g,
-      calciumMgPer100g: scan.extracted.calciumMgPer100g,
-      ironMgPer100g: scan.extracted.ironMgPer100g,
-      potassiumMgPer100g: scan.extracted.potassiumMgPer100g,
-      servingSizeText: scan.extracted.servingSizeText,
-      analysisCompleteness: scan.extracted.analysisCompleteness,
+      mrp: ext.mrp
+        ? {
+            text: ext.mrp.text,
+            amount: nullableNum(ext.mrp.amount),
+            currency: nullableStr(ext.mrp.currency),
+          }
+        : null,
+      manufacturingDate: ext.manufacturingDate
+        ? {
+            text: ext.manufacturingDate.text,
+            iso: nullableStr(ext.manufacturingDate.iso),
+            precision: ext.manufacturingDate.precision ?? null,
+            kind: ext.manufacturingDate.kind,
+          }
+        : null,
+      shelfLife: nullableStr(ext.shelfLife),
+      sugarPer100g: nullableNum(ext.sugarPer100g),
+      sodiumMgPer100g: nullableNum(ext.sodiumMgPer100g),
+      saturatedFatPer100g: nullableNum(ext.saturatedFatPer100g),
+      transFatPer100g: nullableNum(ext.transFatPer100g),
+      cholesterolMgPer100g: nullableNum(ext.cholesterolMgPer100g),
+      caloriesKcalPer100g: nullableNum(ext.caloriesKcalPer100g),
+      proteinPer100g: nullableNum(ext.proteinPer100g),
+      fibrePer100g: nullableNum(ext.fibrePer100g),
+      calciumMgPer100g: nullableNum(ext.calciumMgPer100g),
+      ironMgPer100g: nullableNum(ext.ironMgPer100g),
+      potassiumMgPer100g: nullableNum(ext.potassiumMgPer100g),
+      servingSizeText: nullableStr(ext.servingSizeText),
+      warnings: ext.warnings ?? [],
+      unreadableFields: ext.unreadableFields ?? [],
+      extractionNotes: ext.extractionNotes ?? [],
+      analysisCompleteness: ext.analysisCompleteness ?? null,
+      detectedBarcode: nullableStr(ext.detectedBarcode),
     },
-    findingsCount: scan.findings.length,
+    findings: scan.findings ?? [],
+    findingsCount: (scan.findings ?? []).length,
+    openFoodFacts: scan.openFoodFacts ?? null,
+    offCrossCheck: scan.offCrossCheck ?? null,
     ...(scan.aiExplanations && Object.keys(scan.aiExplanations).length > 0
       ? { aiExplanations: scan.aiExplanations }
       : {}),

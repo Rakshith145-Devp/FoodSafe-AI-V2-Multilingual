@@ -201,6 +201,7 @@ export interface VisionExtraction {
   sodiumMgPer100g: number | null;
   saltGPer100g: number | null;
   saturatedFatPer100g?: number | null;
+  transFatPer100g?: number | null;
   cholesterolMgPer100g?: number | null;
   caloriesKcalPer100g?: number | null;
   proteinPer100g?: number | null;
@@ -253,6 +254,7 @@ export interface ExtractedLabel {
   sugarPer100g?: number;
   sodiumMgPer100g?: number;
   saturatedFatPer100g?: number;
+  transFatPer100g?: number;
   cholesterolMgPer100g?: number;
   caloriesKcalPer100g?: number;
   proteinPer100g?: number;
@@ -348,7 +350,7 @@ export interface OpenFoodFactsProduct {
 }
 
 export interface OffNutritionComparison {
-  metric: 'sugar' | 'sodium' | 'saturated_fat' | 'protein' | 'fibre';
+  metric: 'sugar' | 'sodium' | 'saturated_fat' | 'trans_fat' | 'protein' | 'fibre';
   labelValue: number | null;
   offValue: number | null;
   unit: string;

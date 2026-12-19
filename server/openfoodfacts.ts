@@ -1,5 +1,6 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { OpenFoodFactsProduct } from '../src/types.ts';
+import { isLikelyFssaiNumber, isValidGtinCheckDigit } from '../src/lib/barcode.ts';
 import { getSupabaseServerConfig } from './supabase.ts';
 
 const OFF_API_BASE = 'https://world.openfoodfacts.org/api/v3/product';
@@ -45,29 +46,32 @@ export class OpenFoodFactsError extends Error {
   }
 }
 
-export function isValidGtinCheckDigit(digits: string): boolean {
-  if (!/^\d{8,14}$/.test(digits)) return false;
-  if (![8, 12, 13, 14].includes(digits.length)) return true; // allow valid 9-11 edge formats if manually entered
-  const nums = digits.split('').map(Number);
-  const checkDigit = nums[nums.length - 1];
-  let sum = 0;
-  for (let i = nums.length - 2, pos = 0; i >= 0; i--, pos++) {
-    sum += nums[i] * (pos % 2 === 0 ? 3 : 1);
-  }
-  const computed = (10 - (sum % 10)) % 10;
-  return computed === checkDigit;
-}
+export { isValidGtinCheckDigit, isLikelyFssaiNumber };
 
 export function validateBarcode(raw: unknown): string {
   if (typeof raw !== 'string') {
     throw new OpenFoodFactsError(400, 'INVALID_BARCODE', 'Barcode must be a numeric string.');
   }
   const cleaned = raw.replace(/[\s-]/g, '').trim();
-  if (!/^\d{8,14}$/.test(cleaned)) {
+  if (!/^\d{8,14}$/.test(cleaned) || ![8, 12, 13, 14].includes(cleaned.length)) {
     throw new OpenFoodFactsError(
       400,
       'INVALID_BARCODE',
-      'Enter an 8 to 14 digit product barcode (EAN-8, UPC-A, or EAN-13).'
+      'Enter a valid GTIN-8, UPC-A (12), EAN-13 (13), or GTIN-14 (14) product barcode.'
+    );
+  }
+  if (!isValidGtinCheckDigit(cleaned)) {
+    throw new OpenFoodFactsError(
+      400,
+      'INVALID_BARCODE_CHECK_DIGIT',
+      'This barcode has an invalid check digit. Please double-check the digits.'
+    );
+  }
+  if (isLikelyFssaiNumber(cleaned)) {
+    throw new OpenFoodFactsError(
+      400,
+      'LIKELY_FSSAI_NUMBER',
+      'This 14-digit number looks like an FSSAI licence number, not a retail product barcode.'
     );
   }
   return cleaned;
@@ -154,7 +158,8 @@ export function mapOffApiResponse(
         : null;
   const energyKcal = toFiniteNumber(nutriments['energy-kcal_100g']);
   const saturatedFat = toFiniteNumber(nutriments['saturated-fat_100g']);
-  const transFat = toFiniteNumber(nutriments['trans-fat_100g']);
+  const transFatRaw = toFiniteNumber(nutriments['trans-fat_100g']);
+  const transFat = transFatRaw !== null && transFatRaw >= 0 ? transFatRaw : null;
   const cholesterolG = toFiniteNumber(nutriments.cholesterol_100g);
   const cholesterolMg = cholesterolG !== null ? Math.round(cholesterolG * 1000 * 10) / 10 : null;
   const proteins = toFiniteNumber(nutriments.proteins_100g);
@@ -246,25 +251,126 @@ export function mapOffApiResponse(
 
 export interface ExternalProductCacheAdapter {
   getFresh: (barcode: string) => Promise<OpenFoodFactsProduct | null>;
-  upsert: (product: OpenFoodFactsProduct) => Promise<void>;
+  upsert: (product: OpenFoodFactsProduct) => Promise<boolean | void>;
 }
 
-function createSupabaseProductCacheAdapter(): ExternalProductCacheAdapter | null {
-  const cfg = getSupabaseServerConfig();
-  if (!cfg.url || !cfg.secretKey) return null;
+export interface CacheLogger {
+  info: (message: string, meta?: Record<string, unknown>) => void;
+  warn: (message: string, meta?: Record<string, unknown>) => void;
+}
 
-  const client = createClient(cfg.url, cfg.secretKey, {
+const DEFAULT_CACHE_LOGGER: CacheLogger = {
+  info: (message, meta) => console.info(message, meta ?? {}),
+  warn: (message, meta) => console.warn(message, meta ?? {}),
+};
+
+interface SupabaseLikeError {
+  code?: unknown;
+  message?: unknown;
+  hint?: unknown;
+  details?: unknown;
+}
+
+function scrubSensitiveText(raw: string, maxLen = 180): string {
+  return raw
+    .replace(/sb_(?:secret|publishable)_[A-Za-z0-9_-]+/g, '[REDACTED_KEY]')
+    .replace(/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/g, '[REDACTED_JWT]')
+    .replace(/Bearer\s+[A-Za-z0-9._-]+/gi, 'Bearer [REDACTED]')
+    .slice(0, maxLen);
+}
+
+function sanitizeDbError(err: unknown): { code?: string; message: string; hint?: string } {
+  if (err && typeof err === 'object') {
+    const obj = err as SupabaseLikeError;
+    const code = typeof obj.code === 'string' && obj.code.trim() ? obj.code.trim() : undefined;
+    const message =
+      typeof obj.message === 'string' && obj.message.trim()
+        ? scrubSensitiveText(obj.message.trim())
+        : err instanceof Error
+          ? scrubSensitiveText(err.message)
+          : 'Unknown database error';
+    const hint =
+      typeof obj.hint === 'string' && obj.hint.trim()
+        ? scrubSensitiveText(obj.hint.trim(), 120)
+        : undefined;
+    return {
+      ...(code ? { code } : {}),
+      message,
+      ...(hint ? { hint } : {}),
+    };
+  }
+  return {
+    message: typeof err === 'string' ? scrubSensitiveText(err) : 'Unknown database error',
+  };
+}
+
+let cachedSupabaseClientState: { url: string; key: string; client: SupabaseClient } | null = null;
+let lastMissingConfigSignature = '';
+
+export function resetOpenFoodFactsL2DiagnosticsForTests() {
+  cachedSupabaseClientState = null;
+  lastMissingConfigSignature = '';
+}
+
+export function isOffL2CacheConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
+  const cfg = getSupabaseServerConfig(env);
+  return Boolean(cfg.url && cfg.secretKey);
+}
+
+function getOrCreateCacheSupabaseClient(url: string, secretKey: string): SupabaseClient {
+  if (
+    cachedSupabaseClientState &&
+    cachedSupabaseClientState.url === url &&
+    cachedSupabaseClientState.key === secretKey
+  ) {
+    return cachedSupabaseClientState.client;
+  }
+  const client = createClient(url, secretKey, {
     auth: {
       persistSession: false,
       autoRefreshToken: false,
       detectSessionInUrl: false,
     },
   });
+  cachedSupabaseClientState = { url, key: secretKey, client };
+  return client;
+}
+
+export function createSupabaseProductCacheAdapter(opts?: {
+  env?: NodeJS.ProcessEnv;
+  client?: SupabaseClient;
+  logger?: CacheLogger;
+}): ExternalProductCacheAdapter | null {
+  const logger = opts?.logger ?? DEFAULT_CACHE_LOGGER;
+
+  let client: SupabaseClient;
+  if (opts?.client) {
+    client = opts.client;
+  } else {
+    const cfg = getSupabaseServerConfig(opts?.env ?? process.env);
+    if (!cfg.url || !cfg.secretKey) {
+      const hasUrl = Boolean(cfg.url);
+      const hasSecretKey = Boolean(cfg.secretKey);
+      const sig = `${hasUrl}:${hasSecretKey}`;
+      if (sig !== lastMissingConfigSignature) {
+        lastMissingConfigSignature = sig;
+        logger.warn('[OpenFoodFacts L2 Cache] Disabled — missing server Supabase credentials.', {
+          hasUrl,
+          hasSecretKey,
+          required: ['SUPABASE_URL', 'SUPABASE_SECRET_KEY (or SUPABASE_SERVICE_ROLE_KEY)'],
+        });
+      }
+      return null;
+    }
+    lastMissingConfigSignature = '';
+    client = getOrCreateCacheSupabaseClient(cfg.url, cfg.secretKey);
+  }
 
   return {
     async getFresh(barcode: string): Promise<OpenFoodFactsProduct | null> {
       try {
-        const nowIso = new Date().toISOString();
+        const nowMs = Date.now();
+        const nowIso = new Date(nowMs).toISOString();
         const { data, error } = await client
           .from('external_food_products')
           .select('payload, expires_at, fetched_at')
@@ -273,18 +379,60 @@ function createSupabaseProductCacheAdapter(): ExternalProductCacheAdapter | null
           .gt('expires_at', nowIso)
           .maybeSingle();
 
-        if (error || !data || !data.payload || typeof data.payload !== 'object') {
+        if (error) {
+          logger.warn('[OpenFoodFacts L2 Cache] Read error (falling back to live API).', {
+            barcode,
+            ...sanitizeDbError(error),
+          });
           return null;
         }
 
-        // Best-effort touch last_accessed_at without blocking response
+        if (!data) {
+          return null;
+        }
+
+        if (typeof data.expires_at === 'string') {
+          const expiresMs = Date.parse(data.expires_at);
+          if (!Number.isFinite(expiresMs) || expiresMs <= nowMs) {
+            return null;
+          }
+        }
+
+        if (!data.payload || typeof data.payload !== 'object') {
+          logger.warn('[OpenFoodFacts L2 Cache] Invalid cached payload shape; ignoring row.', {
+            barcode,
+          });
+          return null;
+        }
+
+        // Best-effort touch last_accessed_at without blocking response, logging any error safely
         void client
           .from('external_food_products')
           .update({ last_accessed_at: nowIso })
           .eq('source', 'openfoodfacts')
-          .eq('external_id', barcode);
+          .eq('external_id', barcode)
+          .then(
+            (res) => {
+              if (res && typeof res === 'object' && 'error' in res && res.error) {
+                logger.warn('[OpenFoodFacts L2 Cache] Failed to update last_accessed_at.', {
+                  barcode,
+                  ...sanitizeDbError(res.error),
+                });
+              }
+            },
+            (err) => {
+              logger.warn('[OpenFoodFacts L2 Cache] Exception updating last_accessed_at.', {
+                barcode,
+                ...sanitizeDbError(err),
+              });
+            }
+          );
 
         const cachedProduct = data.payload as OpenFoodFactsProduct;
+        logger.info('[OpenFoodFacts L2 Cache] Hit.', {
+          barcode,
+          expiresAt: typeof data.expires_at === 'string' ? data.expires_at : cachedProduct.expiresAt,
+        });
         return {
           ...cachedProduct,
           cached: true,
@@ -292,20 +440,39 @@ function createSupabaseProductCacheAdapter(): ExternalProductCacheAdapter | null
           fetchedAt: typeof data.fetched_at === 'string' ? data.fetched_at : cachedProduct.fetchedAt,
           expiresAt: typeof data.expires_at === 'string' ? data.expires_at : cachedProduct.expiresAt,
         };
-      } catch {
+      } catch (err) {
+        logger.warn('[OpenFoodFacts L2 Cache] Read exception (falling back to live API).', {
+          barcode,
+          ...sanitizeDbError(err),
+        });
         return null;
       }
     },
 
-    async upsert(product: OpenFoodFactsProduct): Promise<void> {
+    async upsert(product: OpenFoodFactsProduct): Promise<boolean> {
       try {
+        if (!/^\d{8,14}$/.test(product.barcode)) {
+          logger.warn('[OpenFoodFacts L2 Cache] Skipped write — invalid barcode format.', {
+            barcode: product.barcode,
+          });
+          return false;
+        }
+
         const nowIso = new Date().toISOString();
-        const expiresAtIso = product.expiresAt ?? new Date(Date.now() + OFF_SUPABASE_CACHE_TTL_MS).toISOString();
-        await client.from('external_food_products').upsert(
+        const fetchedAtIso =
+          product.fetchedAt && Number.isFinite(Date.parse(product.fetchedAt))
+            ? product.fetchedAt
+            : nowIso;
+        const expiresAtIso =
+          product.expiresAt && Number.isFinite(Date.parse(product.expiresAt))
+            ? product.expiresAt
+            : new Date(Date.now() + OFF_SUPABASE_CACHE_TTL_MS).toISOString();
+
+        const { error } = await client.from('external_food_products').upsert(
           {
             source: 'openfoodfacts',
             external_id: product.barcode,
-            api_version: 'v3',
+            api_version: product.apiVersion || 'v3',
             product_name: product.productName,
             brands: product.brands,
             categories: product.categories ?? [],
@@ -313,14 +480,32 @@ function createSupabaseProductCacheAdapter(): ExternalProductCacheAdapter | null
             payload: product,
             license: product.attribution.license,
             attribution_url: product.attribution.url,
-            fetched_at: product.fetchedAt || nowIso,
+            fetched_at: fetchedAtIso,
             expires_at: expiresAtIso,
             last_accessed_at: nowIso,
           },
           { onConflict: 'source,external_id' }
         );
-      } catch {
-        // Non-blocking: L1 memory cache and live response already succeeded
+
+        if (error) {
+          logger.warn('[OpenFoodFacts L2 Cache] Write error (live response still returned).', {
+            barcode: product.barcode,
+            ...sanitizeDbError(error),
+          });
+          return false;
+        }
+
+        logger.info('[OpenFoodFacts L2 Cache] Write OK.', {
+          barcode: product.barcode,
+          expiresAt: expiresAtIso,
+        });
+        return true;
+      } catch (err) {
+        logger.warn('[OpenFoodFacts L2 Cache] Write exception (live response still returned).', {
+          barcode: product.barcode,
+          ...sanitizeDbError(err),
+        });
+        return false;
       }
     },
   };
@@ -381,13 +566,17 @@ export async function lookupOpenFoodFactsProduct(
 
   // 3. L2 Supabase reference cache (freshness checked via expires_at > now)
   if (cacheAdapter) {
-    const dbHit = await cacheAdapter.getFresh(barcode);
-    if (dbHit) {
-      memoryCache.set(barcode, {
-        expiresAt: now + OFF_MEMORY_CACHE_TTL_MS,
-        product: dbHit,
-      });
-      return dbHit;
+    try {
+      const dbHit = await cacheAdapter.getFresh(barcode);
+      if (dbHit) {
+        memoryCache.set(barcode, {
+          expiresAt: now + OFF_MEMORY_CACHE_TTL_MS,
+          product: dbHit,
+        });
+        return dbHit;
+      }
+    } catch {
+      // Non-blocking: fall through to live API + L1 memory cache if L2 is unavailable
     }
   }
 
@@ -473,7 +662,11 @@ export async function lookupOpenFoodFactsProduct(
   });
 
   if (cacheAdapter) {
-    await cacheAdapter.upsert(mapped);
+    try {
+      await cacheAdapter.upsert(mapped);
+    } catch {
+      // Non-blocking: L1 memory cache and live response already succeeded
+    }
   }
 
   return mapped;

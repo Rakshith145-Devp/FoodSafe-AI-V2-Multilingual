@@ -68,6 +68,8 @@ export const BUILDER_CATEGORIES: BuilderCategory[] = [
   'health_condition',
 ];
 
+export const MAX_CUSTOM_PROFILE_ENTRIES = 50;
+
 export const PROFILE_CATEGORIES: ProfileCategory[] = [
   'allergy',
   'diet',
@@ -1093,6 +1095,9 @@ export function upsertCustomProfileEntry(
   const norm = normalizeProfile(profile);
   const existingEntries = norm.customPreferences?.customEntries ?? [];
   const existing = entryInput.id ? existingEntries.find((e) => e.id === entryInput.id) : undefined;
+  if (!existing && existingEntries.length >= MAX_CUSTOM_PROFILE_ENTRIES) {
+    throw new Error('CUSTOM_ENTRY_LIMIT_EXCEEDED');
+  }
   const built = createCustomProfileEntry(entryInput);
 
   const duplicate = existingEntries.find(

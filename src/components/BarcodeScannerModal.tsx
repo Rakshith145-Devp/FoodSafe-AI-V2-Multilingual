@@ -121,9 +121,19 @@ export default function BarcodeScannerModal({ open, onClose, onDetected }: Props
           return;
         }
 
-        const { BrowserMultiFormatReader } = await import('@zxing/browser');
+        const [{ BrowserMultiFormatReader }, { BarcodeFormat, DecodeHintType }] = await Promise.all([
+          import('@zxing/browser'),
+          import('@zxing/library'),
+        ]);
         if (cancelled) return;
-        const reader = new BrowserMultiFormatReader();
+        const hints = new Map();
+        hints.set(DecodeHintType.POSSIBLE_FORMATS, [
+          BarcodeFormat.EAN_13,
+          BarcodeFormat.EAN_8,
+          BarcodeFormat.UPC_A,
+          BarcodeFormat.UPC_E,
+        ]);
+        const reader = new BrowserMultiFormatReader(hints);
         zxingControls = await reader.decodeFromStream(stream, videoEl, (result) => {
           if (result) {
             handleCode(result.getText());

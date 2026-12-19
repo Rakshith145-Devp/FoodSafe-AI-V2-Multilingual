@@ -57,7 +57,8 @@ import {
   reconcileHistorySyncStatusOnConsentChange,
   syncPendingScans,
 } from '@/lib/sync';
-import { BrandLogo, LanguageSelector, cn } from '@/lib/ui';
+import { BrandLogo, LanguageSelector } from '@/lib/ui';
+import { cn } from '@/lib/uiUtils';
 import AboutScreen from '@/screens/AboutScreen';
 import CompareScreen from '@/screens/CompareScreen';
 import DashboardScreen from '@/screens/DashboardScreen';

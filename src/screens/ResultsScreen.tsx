@@ -50,7 +50,8 @@ import {
   compareOffWithLabel,
   fetchOpenFoodFactsProduct,
 } from '@/lib/openfoodfacts';
-import { Card, SectionTitle, VERDICT_STYLE, VerdictBadge, cn, formatDate } from '@/lib/ui';
+import { Card, SectionTitle, VerdictBadge } from '@/lib/ui';
+import { VERDICT_STYLE, cn, formatDate } from '@/lib/uiUtils';
 import type {
   Additive,
   AiExplanation,
@@ -662,6 +663,7 @@ export default function ResultsScreen({
                   </p>
                 )}
                 {(result.extracted.saturatedFatPer100g !== undefined ||
+                  result.extracted.transFatPer100g !== undefined ||
                   result.extracted.cholesterolMgPer100g !== undefined ||
                   result.extracted.caloriesKcalPer100g !== undefined ||
                   result.extracted.proteinPer100g !== undefined ||
@@ -673,6 +675,11 @@ export default function ResultsScreen({
                     {result.extracted.saturatedFatPer100g !== undefined && (
                       <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
                         {t('profileBuilder.nutrients.saturated_fat.label')}: {result.extracted.saturatedFatPer100g} g
+                      </span>
+                    )}
+                    {result.extracted.transFatPer100g !== undefined && (
+                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                        {t('openFoodFacts.metrics.trans_fat')}: {result.extracted.transFatPer100g} g
                       </span>
                     )}
                     {result.extracted.cholesterolMgPer100g !== undefined && (
@@ -1407,7 +1414,9 @@ export default function ResultsScreen({
             </div>
 
             {(result.openFoodFacts.nutriments.sugarsPer100g !== null ||
-              result.openFoodFacts.nutriments.sodiumMgPer100g !== null) && (
+              result.openFoodFacts.nutriments.sodiumMgPer100g !== null ||
+              (typeof result.openFoodFacts.nutriments.transFatPer100g === 'number' &&
+                Number.isFinite(result.openFoodFacts.nutriments.transFatPer100g))) && (
               <p className="text-[#2F3E37] tabular-nums">
                 <strong className="text-[#1B2420]">{t('openFoodFacts.nutritionLabel')} </strong>
                 {result.openFoodFacts.nutriments.sugarsPer100g !== null
@@ -1419,6 +1428,13 @@ export default function ResultsScreen({
                       value: Math.round(result.openFoodFacts.nutriments.sodiumMgPer100g),
                     })
                   : t('results.nutrition.sodiumMissing')}
+                {typeof result.openFoodFacts.nutriments.transFatPer100g === 'number' &&
+                  Number.isFinite(result.openFoodFacts.nutriments.transFatPer100g) && (
+                    <>
+                      {' · '}
+                      {t('openFoodFacts.metrics.trans_fat')}: {result.openFoodFacts.nutriments.transFatPer100g} g
+                    </>
+                  )}
               </p>
             )}
 

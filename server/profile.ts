@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
+  MAX_CUSTOM_PROFILE_ENTRIES,
   PROFILE_CATEGORIES,
   NUTRITION_GOAL_IDS,
   normalizeProfile,
@@ -91,6 +92,13 @@ export function validateProfilePayload(body: unknown): Profile {
     if (cp.customEntries !== undefined) {
       if (!Array.isArray(cp.customEntries)) {
         throw new ProfileServiceError(400, 'INVALID_CUSTOM_ENTRIES', 'customEntries must be an array.');
+      }
+      if (cp.customEntries.length > MAX_CUSTOM_PROFILE_ENTRIES) {
+        throw new ProfileServiceError(
+          400,
+          'TOO_MANY_CUSTOM_ENTRIES',
+          `You can save up to ${MAX_CUSTOM_PROFILE_ENTRIES} custom dietary entries. Remove an older entry before adding a new one.`
+        );
       }
       for (let i = 0; i < cp.customEntries.length; i++) {
         validateCustomEntryShape(cp.customEntries[i], i);

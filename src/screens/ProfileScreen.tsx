@@ -14,7 +14,8 @@ import ProfileBuilderSection from '@/components/ProfileBuilderSection';
 import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { SUPPORTED_LANGUAGES } from '@/i18n/languages';
 import { normalizeProfile } from '@/lib/profileBuilder';
-import { Card, LanguageSelector, SectionTitle, cn } from '@/lib/ui';
+import { Card, LanguageSelector, SectionTitle } from '@/lib/ui';
+import { cn } from '@/lib/uiUtils';
 import type { AuthUser, ConnectionMode, LanguageCode, Profile } from '@/types';
 
 interface Props {

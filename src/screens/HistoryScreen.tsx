@@ -3,7 +3,8 @@ import { Camera, Leaf, RefreshCw, Scale, Search, Trash2 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SyncStatusBadge } from '@/components/ConnectionBanner';
 import { translateTimeAgo } from '@/lib/i18nFormatters';
-import { Card, VerdictBadge, cn } from '@/lib/ui';
+import { Card, VerdictBadge } from '@/lib/ui';
+import { cn } from '@/lib/uiUtils';
 import type { ConnectionMode, ScanResult, Verdict } from '@/types';
 
 interface Props {

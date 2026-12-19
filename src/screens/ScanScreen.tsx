@@ -11,7 +11,7 @@ import {
   toThumb,
 } from '@/lib/imaging';
 import BarcodeScannerModal from '@/components/BarcodeScannerModal';
-import { detectBarcodeFromImages } from '@/lib/barcode';
+import { detectBarcodeFromImages, normalizeBarcodeCandidate } from '@/lib/barcode';
 import { runOcr, countReadableChars } from '@/lib/ocr';
 import {
   attachOpenFoodFactsCrossCheck,
@@ -23,7 +23,8 @@ import { extractWithGeminiVision, VisionApiError } from '@/lib/vision';
 import { createScanResult, createVisionScanResult, type OcrPhotoSegment } from '@/lib/analysis';
 import { hasAnyProfilePreferences } from '@/lib/profileBuilder';
 import { SAMPLES, type SampleLabel } from '@/data/samples';
-import { Card, SectionTitle, cn } from '@/lib/ui';
+import { Card, SectionTitle } from '@/lib/ui';
+import { cn } from '@/lib/uiUtils';
 import type { ConnectionMode, OpenFoodFactsProduct, Profile, ScanResult } from '@/types';
 
 type Phase = 'idle' | 'ready' | 'processing' | 'lowquality' | 'done';
@@ -132,8 +133,9 @@ export default function ScanScreen({
       return baseResult;
     }
     try {
-      const candidate =
+      const rawCandidate =
         baseResult.extracted.detectedBarcode || (await detectBarcodeFromImages(srcs));
+      const candidate = normalizeBarcodeCandidate(rawCandidate, baseResult.rawText);
       if (!candidate || parentSignal.aborted) return baseResult;
 
       const lookupAbort = new AbortController();

@@ -134,9 +134,14 @@ describe('Supabase server security, schema, cloud sync & local preservation', ()
     try {
       const healthRes = await fetch(`${srv.baseUrl}/api/health`);
       assert.equal(healthRes.status, 200);
-      const healthJson = (await healthRes.json()) as { ok: boolean; supabaseConfigured: boolean };
+      const healthJson = (await healthRes.json()) as {
+        ok: boolean;
+        supabaseConfigured: boolean;
+        openFoodFactsL2CacheConfigured: boolean;
+      };
       assert.equal(healthJson.ok, true);
       assert.equal(healthJson.supabaseConfigured, false);
+      assert.equal(healthJson.openFoodFactsL2CacheConfigured, false);
 
       // Unconfigured /api/auth/config returns configured: false
       const cfgUnconfigured = await fetch(`${srv.baseUrl}/api/auth/config`);
@@ -155,10 +160,27 @@ describe('Supabase server security, schema, cloud sync & local preservation', ()
       const syncGetUnconfigured = await fetch(`${srv.baseUrl}/api/sync/scans`);
       assert.equal(syncGetUnconfigured.status, 503);
 
-      // When configured, /api/auth/config returns public config only (never secretKey)
+      // Publishable key alone enables Auth/sync config but NOT server L2 cache
       process.env.SUPABASE_URL = 'https://demo.supabase.co';
       process.env.SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_demo';
+
+      const healthPublishableOnly = (await (await fetch(`${srv.baseUrl}/api/health`)).json()) as {
+        supabaseConfigured: boolean;
+        openFoodFactsL2CacheConfigured: boolean;
+      };
+      assert.equal(healthPublishableOnly.supabaseConfigured, true);
+      assert.equal(healthPublishableOnly.openFoodFactsL2CacheConfigured, false);
+
+      // When secret key is also configured, L2 cache flag turns true and /api/auth/config never leaks secretKey
       process.env.SUPABASE_SECRET_KEY = 'sb_secret_should_never_leak';
+
+      const healthWithSecret = (await (await fetch(`${srv.baseUrl}/api/health`)).json()) as {
+        supabaseConfigured: boolean;
+        openFoodFactsL2CacheConfigured: boolean;
+      };
+      assert.equal(healthWithSecret.supabaseConfigured, true);
+      assert.equal(healthWithSecret.openFoodFactsL2CacheConfigured, true);
+      assert.equal(JSON.stringify(healthWithSecret).includes('sb_secret_should_never_leak'), false);
 
       const cfgConfigured = await fetch(`${srv.baseUrl}/api/auth/config`);
       assert.equal(cfgConfigured.status, 200);

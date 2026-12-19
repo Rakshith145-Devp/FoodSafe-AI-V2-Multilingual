@@ -776,6 +776,7 @@
       "sugar": "Sugar",
       "sodium": "Sodium",
       "saturated_fat": "Saturated fat",
+      "trans_fat": "Trans fat",
       "protein": "Protein",
       "fibre": "Dietary fibre"
     },
@@ -888,6 +889,7 @@
     "nameRequiredError": "Please enter a name for this custom rule.",
     "nameOnlyHint": "You can save with just a name—known foods like Sesame, Egg, Shellfish, Jain, or High cholesterol are recognized automatically.",
     "duplicateEntryError": "An entry with this name already exists in this category.",
+    "entryLimitError": "You can save up to {{max}} custom dietary entries. Remove an older entry before adding a new one.",
     "ruleContentRequiredError": "Add at least one avoided ingredient, preferred ingredient, or nutrient rule.",
     "goalsCountBadge_one": "{{count}} nutrition goal",
     "goalsCountBadge_other": "{{count}} nutrition goals",

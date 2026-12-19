@@ -23,6 +23,7 @@ export interface VisionExtractionResult {
   sodiumMgPer100g: number | null;
   saltGPer100g: number | null;
   saturatedFatPer100g: number | null;
+  transFatPer100g: number | null;
   cholesterolMgPer100g: number | null;
   caloriesKcalPer100g: number | null;
   proteinPer100g: number | null;
@@ -74,7 +75,7 @@ const EXTRACTION_PROMPT = [
   '5. Extract declaredContains from explicit "Contains:" / allergen statements, and mayContain from "May contain" / "Made in a facility" / "Traces" statements.',
   '6. Extract additives and E-numbers (e.g. code "E322", name "E322 Soya Lecithin" or "Sodium Benzoate").',
   '7. Carefully distinguish Manufacturing Date (MFG/MFD), Packed On (PKD), and Batch/Lot numbers from Use By, Expiry Date (EXP), and Best Before (BB). NEVER return a manufacturing, packing, or batch date in expiryText or expiryIso. Extract expiryText verbatim including its label if legible (e.g. "Use By November 2027"). Set expiryIso to YYYY-MM-DD when a day is printed, or YYYY-MM when ONLY month and year are printed (NEVER invent day 01). Set both to null if no expiry/use-by/best-before date is legible.',
-  '8. Extract sugarPer100g (g), sodiumMgPer100g (mg), saltGPer100g (g), saturatedFatPer100g (g), cholesterolMgPer100g (mg), caloriesKcalPer100g (kcal), proteinPer100g (g), fibrePer100g (g), calciumMgPer100g (mg), ironMgPer100g (mg), and potassiumMgPer100g (mg) per 100g/100ml, plus servingSizeText (exact printed serving size like "30 g" or "250 ml") when clearly readable; otherwise null.',
+  '8. Extract sugarPer100g (g), sodiumMgPer100g (mg), saltGPer100g (g), saturatedFatPer100g (g), transFatPer100g (g), cholesterolMgPer100g (mg), caloriesKcalPer100g (kcal), proteinPer100g (g), fibrePer100g (g), calciumMgPer100g (mg), ironMgPer100g (mg), and potassiumMgPer100g (mg) per 100g/100ml, plus servingSizeText (exact printed serving size like "30 g" or "250 ml") when clearly readable; otherwise null.',
   '9. If an EAN-8, UPC-A, or EAN-13 product barcode number (8-13 digits under barcode bars—never an FSSAI license or batch number) is clearly legible, return digits only in detectedBarcode; otherwise null.',
   '10. Report confidence honestly from 0 to 100 reflecting overall legibility and completeness of the label photos.',
 ].join('\n');
@@ -140,6 +141,10 @@ const VISION_INTERACTION_SCHEMA = {
     saturatedFatPer100g: {
       type: ['number', 'null'],
       description: 'Saturated fat in grams per 100g or 100ml, or null if not stated/unreadable.',
+    },
+    transFatPer100g: {
+      type: ['number', 'null'],
+      description: 'Trans fat in grams per 100g or 100ml, or null if not stated/unreadable. Do not return 0 when missing.',
     },
     cholesterolMgPer100g: {
       type: ['number', 'null'],
@@ -226,6 +231,7 @@ const VISION_GENERATE_CONTENT_SCHEMA = {
     sodiumMgPer100g: { type: Type.NUMBER, nullable: true },
     saltGPer100g: { type: Type.NUMBER, nullable: true },
     saturatedFatPer100g: { type: Type.NUMBER, nullable: true },
+    transFatPer100g: { type: Type.NUMBER, nullable: true },
     cholesterolMgPer100g: { type: Type.NUMBER, nullable: true },
     caloriesKcalPer100g: { type: Type.NUMBER, nullable: true },
     proteinPer100g: { type: Type.NUMBER, nullable: true },
@@ -358,7 +364,31 @@ export function normalizeVisionPayload(raw: unknown): VisionExtractionResult {
     for (let i = nums.length - 2, pos = 0; i >= 0; i--, pos++) {
       sum += nums[i] * (pos % 2 === 0 ? 3 : 1);
     }
-    if ((10 - (sum % 10)) % 10 === checkDigit) {
+    const validCheckDigit = (10 - (sum % 10)) % 10 === checkDigit;
+
+    let matchesNonBarcodeContext = false;
+    if (validCheckDigit && rawTextTrimmed) {
+      const nonBarcodeRe =
+        /\b(?:f\.?\s*s\.?\s*s\.?\s*a\.?\s*i\.?|lic(?:ence|ense)?\.?\s*(?:no\.?|number|#)?|reg(?:istration)?\.?\s*(?:no\.?|#)|batch(?:\s*(?:no\.?|#))?|b\.?\s*no\.?|lot(?:\s*(?:no\.?|#))?|l\.?\s*no\.?|customer\s*care|toll\s*free|helpline|iso\s*\d+)\b/gi;
+      let m: RegExpExecArray | null;
+      while ((m = nonBarcodeRe.exec(rawTextTrimmed)) !== null) {
+        const afterKeyword = rawTextTrimmed.slice(m.index + m[0].length, m.index + m[0].length + 48);
+        const lineEnd = afterKeyword.search(/[\r\n]/);
+        const sameLine = lineEnd === -1 ? afterKeyword : afterKeyword.slice(0, lineEnd);
+        const nextLine = lineEnd === -1 ? '' : afterKeyword.slice(lineEnd + 1).replace(/^\s+/, '');
+        const snippet = /\d/.test(sameLine)
+          ? sameLine
+          : /^\d[\d\s-]{6,18}\d/.test(nextLine)
+            ? nextLine.split(/[\r\n]/)[0]
+            : '';
+        if (snippet.replace(/[\s-]/g, '').includes(rawBarcode)) {
+          matchesNonBarcodeContext = true;
+          break;
+        }
+      }
+    }
+
+    if (validCheckDigit && !matchesNonBarcodeContext) {
       detectedBarcode = rawBarcode;
     }
   }
@@ -376,6 +406,7 @@ export function normalizeVisionPayload(raw: unknown): VisionExtractionResult {
     sodiumMgPer100g: cleanNullableNumber(obj.sodiumMgPer100g),
     saltGPer100g: cleanNullableNumber(obj.saltGPer100g),
     saturatedFatPer100g: cleanNullableNumber(obj.saturatedFatPer100g),
+    transFatPer100g: cleanNullableNumber(obj.transFatPer100g),
     cholesterolMgPer100g: cleanNullableNumber(obj.cholesterolMgPer100g),
     caloriesKcalPer100g: cleanNullableNumber(obj.caloriesKcalPer100g),
     proteinPer100g: cleanNullableNumber(obj.proteinPer100g),

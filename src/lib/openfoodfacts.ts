@@ -137,6 +137,9 @@ export function buildSupplementaryScanFromOff(
     ...(typeof product.nutriments.saturatedFatPer100g === 'number'
       ? { saturatedFatPer100g: product.nutriments.saturatedFatPer100g }
       : {}),
+    ...(typeof product.nutriments.transFatPer100g === 'number'
+      ? { transFatPer100g: product.nutriments.transFatPer100g }
+      : {}),
     ...(typeof product.nutriments.cholesterolMgPer100g === 'number'
       ? { cholesterolMgPer100g: product.nutriments.cholesterolMgPer100g }
       : {}),
@@ -354,6 +357,13 @@ export function compareOffWithLabel(
       offVal: product.nutriments.saturatedFatPer100g,
       unit: 'g',
       tolerance: 1.5,
+    },
+    {
+      metric: 'trans_fat',
+      labelVal: scan.extracted.transFatPer100g,
+      offVal: product.nutriments.transFatPer100g,
+      unit: 'g',
+      tolerance: 0.2,
     },
     {
       metric: 'protein',

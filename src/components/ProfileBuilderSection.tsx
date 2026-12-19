@@ -13,6 +13,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import {
   BUILDER_CATEGORIES,
+  MAX_CUSTOM_PROFILE_ENTRIES,
   NUTRIENT_META,
   NUTRITION_GOAL_IDS,
   PREDEFINED_ALLERGY_IDS,
@@ -29,7 +30,8 @@ import {
   toggleExtendedHealthCondition,
   upsertCustomProfileEntry,
 } from '@/lib/profileBuilder';
-import { Card, SectionTitle, cn } from '@/lib/ui';
+import { Card, SectionTitle } from '@/lib/ui';
+import { cn } from '@/lib/uiUtils';
 import type {
   AllergenId,
   CustomNutrientRule,
@@ -295,6 +297,13 @@ export default function ProfileBuilderSection({
     } catch (err) {
       if (err instanceof Error && err.message === 'DUPLICATE_CUSTOM_ENTRY') {
         setEditor({ ...editor, error: t('profileBuilder.duplicateEntryError') });
+        return;
+      }
+      if (err instanceof Error && err.message === 'CUSTOM_ENTRY_LIMIT_EXCEEDED') {
+        setEditor({
+          ...editor,
+          error: t('profileBuilder.entryLimitError', { max: MAX_CUSTOM_PROFILE_ENTRIES }),
+        });
         return;
       }
       setEditor({ ...editor, error: t('profileBuilder.nameRequiredError') });

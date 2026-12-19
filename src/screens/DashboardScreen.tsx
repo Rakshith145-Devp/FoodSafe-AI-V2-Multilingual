@@ -22,7 +22,8 @@ import {
   getEffectiveDiets,
   getEffectiveHealthConditions,
 } from '@/lib/profileBuilder';
-import { Card, SectionTitle, VerdictBadge, cn } from '@/lib/ui';
+import { Card, SectionTitle, VerdictBadge } from '@/lib/ui';
+import { cn } from '@/lib/uiUtils';
 import type { AuthUser, ConnectionMode, Profile, ScanResult, TabId } from '@/types';
 
 interface Props {

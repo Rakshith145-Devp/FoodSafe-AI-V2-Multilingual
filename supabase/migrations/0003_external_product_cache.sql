@@ -36,8 +36,7 @@ create index if not exists idx_external_food_products_fetched_at
 -- Backend server writes cached entries using SUPABASE_SECRET_KEY.
 alter table public.external_food_products enable row level security;
 
-revoke all on public.external_food_products from anon;
-revoke insert, update, delete on public.external_food_products from authenticated;
+revoke all on public.external_food_products from anon, authenticated;
 grant select on public.external_food_products to authenticated;
 
 drop policy if exists "Authenticated users can view cached external food products" on public.external_food_products;

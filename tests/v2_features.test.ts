@@ -10,7 +10,7 @@ import {
 } from '../src/data/ingredients.ts';
 import { SAMPLES } from '../src/data/samples.ts';
 import { createScanResult, summarizeAllergens } from '../src/lib/analysis.ts';
-import { isValidGtinCheckDigit, normalizeBarcodeCandidate } from '../src/lib/barcode.ts';
+import { isValidGtinCheckDigit, isLikelyFssaiNumber, normalizeBarcodeCandidate } from '../src/lib/barcode.ts';
 import { evaluateLabelCompleteness } from '../src/lib/completeness.ts';
 import { compareProducts } from '../src/lib/compare.ts';
 import { buildExplainRequestPayload } from '../src/lib/explain.ts';
@@ -20,12 +20,19 @@ import {
   compareOffWithLabel,
 } from '../src/lib/openfoodfacts.ts';
 import { validateExplainRequest } from '../server/explain.ts';
+import { normalizeVisionPayload } from '../server/vision.ts';
+import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   OpenFoodFactsError,
   clearOpenFoodFactsCacheAndLimits,
+  createSupabaseProductCacheAdapter,
+  isOffL2CacheConfigured,
+  isValidGtinCheckDigit as serverIsValidGtinCheckDigit,
   lookupOpenFoodFactsProduct,
   mapOffApiResponse,
+  resetOpenFoodFactsL2DiagnosticsForTests,
   validateBarcode,
+  type CacheLogger,
   type ExternalProductCacheAdapter,
 } from '../server/openfoodfacts.ts';
 import type { Profile } from '../src/types.ts';
@@ -216,11 +223,57 @@ describe('FoodSafe AI V2 dictionaries, FSSAI labels, Open Food Facts, and Featur
     assert.throws(() => validateBarcode('abc123'), OpenFoodFactsError);
     assert.throws(() => validateBarcode('1234'), OpenFoodFactsError);
 
-    // GTIN check digit validation accepts valid EAN-13 and rejects altered check digits
-    assert.equal(isValidGtinCheckDigit('3017620422003'), true);
+    // Standard GTIN-8, GTIN-12, GTIN-13, GTIN-14 check digit validation (client + server parity)
+    for (const validGtin of ['96385074', '036000291452', '3017620422003', '00012345678905', '10012345678902']) {
+      assert.equal(isValidGtinCheckDigit(validGtin), true, `Expected valid GTIN: ${validGtin}`);
+      assert.equal(serverIsValidGtinCheckDigit(validGtin), true, `Expected server valid GTIN: ${validGtin}`);
+    }
+    for (const badGtin of ['96385075', '036000291453', '3017620422004', '00012345678906', '123456789', '12345678901']) {
+      assert.equal(isValidGtinCheckDigit(badGtin), false, `Expected invalid GTIN: ${badGtin}`);
+      assert.equal(serverIsValidGtinCheckDigit(badGtin), false, `Expected server invalid GTIN: ${badGtin}`);
+    }
     assert.equal(normalizeBarcodeCandidate('3017-6204-22003'), '3017620422003');
-    assert.equal(isValidGtinCheckDigit('3017620422004'), false);
+    assert.equal(normalizeBarcodeCandidate('00012345678905'), '00012345678905');
     assert.equal(normalizeBarcodeCandidate('3017620422004'), null);
+
+    // FSSAI licence number protection (do NOT rely on check-digit validation alone)
+    // 10012011000013 intentionally has a valid GS1 Modulo-10 check digit yet matches Indian FSSAI format
+    assert.equal(isValidGtinCheckDigit('10012011000013'), true);
+    assert.equal(isLikelyFssaiNumber('10012011000013'), true);
+    assert.equal(normalizeBarcodeCandidate('10012011000013'), null);
+    assert.equal(normalizeBarcodeCandidate('10012011000013', 'FSSAI Lic. No. 10012011000013'), null);
+    // Label context rejects even an EAN-13 if it appears next to FSSAI / Batch / Lic No.
+    assert.equal(normalizeBarcodeCandidate('3017620422003', 'FSSAI Lic. No. 3017620422003'), null);
+    // Real EAN-13 barcode still passes when the label also contains a separate FSSAI number
+    assert.equal(
+      normalizeBarcodeCandidate('3017620422003', 'FSSAI Lic. No. 10012011000013\nBarcode 3017620422003'),
+      '3017620422003'
+    );
+    // Vision normalizer rejects FSSAI numbers and context-matched non-barcode numbers
+    const visionFssai14 = normalizeVisionPayload({
+      rawText: 'FSSAI Lic. No. 10012011000013',
+      ingredients: ['Sugar'],
+      declaredContains: [],
+      mayContain: [],
+      additives: [],
+      detectedBarcode: '10012011000013',
+      confidence: 95,
+      unreadableFields: [],
+      notes: [],
+    });
+    assert.equal(visionFssai14.detectedBarcode, null);
+    const visionBatch13 = normalizeVisionPayload({
+      rawText: 'Batch No. 3017620422003',
+      ingredients: ['Sugar'],
+      declaredContains: [],
+      mayContain: [],
+      additives: [],
+      detectedBarcode: '3017620422003',
+      confidence: 95,
+      unreadableFields: [],
+      notes: [],
+    });
+    assert.equal(visionBatch13.detectedBarcode, null);
 
     let fetchCalls = 0;
     const mockFetch: typeof fetch = async (input, init) => {
@@ -397,29 +450,422 @@ describe('FoodSafe AI V2 dictionaries, FSSAI labels, Open Food Facts, and Featur
       });
     };
     await assert.rejects(
-      () => lookupOpenFoodFactsProduct('8901058000999', v3FailureFetch, undefined, null),
+      () => lookupOpenFoodFactsProduct('8901058000993', v3FailureFetch, undefined, null),
       (err: unknown) => err instanceof OpenFoodFactsError && err.status === 404
     );
     await assert.rejects(
-      () => lookupOpenFoodFactsProduct('8901058000999', v3FailureFetch, undefined, null),
+      () => lookupOpenFoodFactsProduct('8901058000993', v3FailureFetch, undefined, null),
       (err: unknown) => err instanceof OpenFoodFactsError && err.status === 404
     );
     assert.equal(missingCalls, 1);
+
+    // L1 memory cache remains resilient when L2 Supabase cache adapter throws errors
+    clearOpenFoodFactsCacheAndLimits();
+    let resilientCalls = 0;
+    const resilientFetch: typeof fetch = async () => {
+      resilientCalls += 1;
+      return new Response(
+        JSON.stringify({
+          status: 'success',
+          product: { code: '3017620422003', product_name: 'Spread' },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    };
+    const brokenL2Adapter: ExternalProductCacheAdapter = {
+      async getFresh() {
+        throw new Error('Supabase temporarily unreachable');
+      },
+      async upsert() {
+        throw new Error('Supabase write failed');
+      },
+    };
+    const liveWithBrokenL2 = await lookupOpenFoodFactsProduct('3017620422003', resilientFetch, undefined, brokenL2Adapter);
+    assert.equal(liveWithBrokenL2.cacheSource, 'live');
+    const memWithBrokenL2 = await lookupOpenFoodFactsProduct('3017620422003', resilientFetch, undefined, brokenL2Adapter);
+    assert.equal(memWithBrokenL2.cacheSource, 'memory');
+    assert.equal(resilientCalls, 1);
 
     // Rate limiting kicks in after 12 unique uncached requests/min
     clearOpenFoodFactsCacheAndLimits();
     const notFoundFetch: typeof fetch = async () =>
       new Response(JSON.stringify({ status: 0 }), { status: 404 });
-    for (let i = 0; i < 12; i++) {
+    const validBarcodes = [
+      '8901058001006',
+      '8901058001013',
+      '8901058001020',
+      '8901058001037',
+      '8901058001044',
+      '8901058001051',
+      '8901058001068',
+      '8901058001075',
+      '8901058001082',
+      '8901058001099',
+      '8901058001105',
+      '8901058001112',
+    ];
+    for (const code of validBarcodes) {
       await assert.rejects(
-        () => lookupOpenFoodFactsProduct(`89010580001${String(i).padStart(2, '0')}`, notFoundFetch, undefined, null),
+        () => lookupOpenFoodFactsProduct(code, notFoundFetch, undefined, null),
         (err: unknown) => err instanceof OpenFoodFactsError && err.status === 404
       );
     }
     await assert.rejects(
-      () => lookupOpenFoodFactsProduct('8901058000199', notFoundFetch, undefined, null),
+      () => lookupOpenFoodFactsProduct('8901058000191', notFoundFetch, undefined, null),
       (err: unknown) => err instanceof OpenFoodFactsError && err.status === 429
     );
+  });
+
+  it('Open Food Facts Supabase L2 cache adapter (mock tests) checks errors, redacts secrets, handles expiry, and fails open', async () => {
+    clearOpenFoodFactsCacheAndLimits();
+    resetOpenFoodFactsL2DiagnosticsForTests();
+
+    const createSpyLogger = () => {
+      const infos: Array<{ message: string; meta?: Record<string, unknown> }> = [];
+      const warns: Array<{ message: string; meta?: Record<string, unknown> }> = [];
+      const logger: CacheLogger = {
+        info: (message, meta) => infos.push({ message, meta }),
+        warn: (message, meta) => warns.push({ message, meta }),
+      };
+      return { logger, infos, warns };
+    };
+
+    // 1. Missing env credentials -> disabled cleanly + sanitized warning logged once per signature
+    const missingLog = createSpyLogger();
+    assert.equal(isOffL2CacheConfigured({}), false);
+    assert.equal(
+      isOffL2CacheConfigured({ SUPABASE_URL: 'https://demo.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_123' }),
+      false
+    );
+    assert.equal(
+      isOffL2CacheConfigured({ SUPABASE_URL: 'https://demo.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'sb_secret_role' }),
+      true
+    );
+    assert.equal(createSupabaseProductCacheAdapter({ env: {}, logger: missingLog.logger }), null);
+    assert.equal(createSupabaseProductCacheAdapter({ env: {}, logger: missingLog.logger }), null);
+    assert.equal(missingLog.warns.length, 1);
+    assert.equal(missingLog.warns[0].meta?.hasUrl, false);
+    assert.equal(missingLog.warns[0].meta?.hasSecretKey, false);
+
+    // URL set but secret missing -> distinct signature logs once without leaking publishable key
+    const missingSecretAdapter = createSupabaseProductCacheAdapter({
+      env: { SUPABASE_URL: 'https://demo.supabase.co', SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_should_not_log' },
+      logger: missingLog.logger,
+    });
+    assert.equal(missingSecretAdapter, null);
+    assert.equal(missingLog.warns.length, 2);
+    assert.equal(missingLog.warns[1].meta?.hasUrl, true);
+    assert.equal(missingLog.warns[1].meta?.hasSecretKey, false);
+    assert.equal(JSON.stringify(missingLog.warns).includes('sb_publishable_should_not_log'), false);
+
+    // Helper for mock Supabase client simulating PostgREST table calls
+    type Row = Record<string, unknown>;
+    const createMockSupabase = (opts?: {
+      initialRow?: Row | null;
+      selectError?: { code?: string; message: string; hint?: string } | null;
+      selectThrow?: Error | null;
+      upsertError?: { code?: string; message: string; hint?: string } | null;
+      upsertThrow?: Error | null;
+      touchError?: { code?: string; message: string } | null;
+      touchThrow?: Error | null;
+      ignoreGtFilter?: boolean;
+    }) => {
+      const rows = new Map<string, Row>();
+      if (opts?.initialRow) {
+        rows.set(`${opts.initialRow.source}:${opts.initialRow.external_id}`, opts.initialRow);
+      }
+      const calls = {
+        selectCount: 0,
+        upsertPayloads: [] as Array<{ row: Row; options: unknown }>,
+        touchUpdates: [] as Row[],
+        gtFilters: [] as Array<{ col: string; val: string }>,
+      };
+
+      const client = {
+        from(table: string) {
+          assert.equal(table, 'external_food_products');
+          const eqFilters: Record<string, unknown> = {};
+          let gtFilter: { col: string; val: string } | null = null;
+          return {
+            select() {
+              return this;
+            },
+            update(payload: Row) {
+              calls.touchUpdates.push(payload);
+              return {
+                eq(col1: string, val1: unknown) {
+                  eqFilters[col1] = val1;
+                  return {
+                    eq(col2: string, val2: unknown) {
+                      eqFilters[col2] = val2;
+                      if (opts?.touchThrow) {
+                        return Promise.reject(opts.touchThrow);
+                      }
+                      return Promise.resolve({ error: opts?.touchError ?? null });
+                    },
+                  };
+                },
+              };
+            },
+            eq(col: string, val: unknown) {
+              eqFilters[col] = val;
+              return this;
+            },
+            gt(col: string, val: string) {
+              gtFilter = { col, val };
+              calls.gtFilters.push({ col, val });
+              return this;
+            },
+            async maybeSingle() {
+              calls.selectCount += 1;
+              if (opts?.selectThrow) throw opts.selectThrow;
+              if (opts?.selectError) return { data: null, error: opts.selectError };
+              const row = rows.get(`${eqFilters.source}:${eqFilters.external_id}`) ?? null;
+              if (!row) return { data: null, error: null };
+              if (!opts?.ignoreGtFilter && gtFilter && typeof row.expires_at === 'string') {
+                if (Date.parse(row.expires_at) <= Date.parse(gtFilter.val)) {
+                  return { data: null, error: null };
+                }
+              }
+              return {
+                data: {
+                  payload: row.payload,
+                  expires_at: row.expires_at,
+                  fetched_at: row.fetched_at,
+                },
+                error: null,
+              };
+            },
+            async upsert(row: Row, options: unknown) {
+              calls.upsertPayloads.push({ row, options });
+              if (opts?.upsertThrow) throw opts.upsertThrow;
+              if (opts?.upsertError) return { error: opts.upsertError };
+              rows.set(`${row.source}:${row.external_id}`, row);
+              return { error: null };
+            },
+          };
+        },
+      } as unknown as SupabaseClient;
+
+      return { client, rows, calls };
+    };
+
+    const samplePayload = {
+      status: 'success',
+      status_id: 'success',
+      product: {
+        code: '3017620422003',
+        product_name_en: 'Hazelnut Spread',
+        brands: 'Ferrero',
+        serving_size: '15 g',
+        categories: 'Spreads, Sweet spreads',
+        nutriments: { sugars_100g: 56.3, salt_100g: 0.1 },
+      },
+    };
+    const makeFetchSpy = () => {
+      let count = 0;
+      const fetchImpl: typeof fetch = async () => {
+        count += 1;
+        return new Response(JSON.stringify(samplePayload), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      };
+      return { fetchImpl, getCount: () => count };
+    };
+
+    // 2. Successful L2 write -> exact schema columns/types + conflict target + Write OK log
+    const okMock = createMockSupabase();
+    const okLog = createSpyLogger();
+    const okAdapter = createSupabaseProductCacheAdapter({ client: okMock.client, logger: okLog.logger })!;
+    const okFetch = makeFetchSpy();
+
+    const liveRes = await lookupOpenFoodFactsProduct('3017620422003', okFetch.fetchImpl, undefined, okAdapter);
+    assert.equal(liveRes.cacheSource, 'live');
+    assert.equal(okFetch.getCount(), 1);
+    assert.equal(okMock.calls.upsertPayloads.length, 1);
+
+    const { row: writtenRow, options: upsertOpts } = okMock.calls.upsertPayloads[0];
+    assert.deepEqual(upsertOpts, { onConflict: 'source,external_id' });
+    assert.equal(writtenRow.source, 'openfoodfacts');
+    assert.equal(writtenRow.external_id, '3017620422003');
+    assert.equal(writtenRow.api_version, 'v3');
+    assert.equal(writtenRow.product_name, 'Hazelnut Spread');
+    assert.equal(writtenRow.brands, 'Ferrero');
+    assert.deepEqual(writtenRow.categories, ['Spreads', 'Sweet spreads']);
+    assert.equal(writtenRow.serving_size, '15 g');
+    assert.equal(writtenRow.license, 'Open Database License (ODbL)');
+    assert.equal(writtenRow.attribution_url, 'https://world.openfoodfacts.org/product/3017620422003');
+    assert.ok(typeof writtenRow.fetched_at === 'string' && Number.isFinite(Date.parse(writtenRow.fetched_at)));
+    assert.ok(typeof writtenRow.expires_at === 'string' && Number.isFinite(Date.parse(writtenRow.expires_at)));
+    assert.ok(typeof writtenRow.last_accessed_at === 'string' && Number.isFinite(Date.parse(writtenRow.last_accessed_at)));
+    assert.ok(typeof writtenRow.payload === 'object' && writtenRow.payload !== null);
+    assert.ok(okLog.infos.some((l) => l.message.includes('Write OK')));
+
+    // Invalid barcode rejected cleanly before calling Supabase upsert
+    const badBarcodeOk = await okAdapter.upsert({ ...liveRes, barcode: 'not-digits' });
+    assert.equal(badBarcodeOk, false);
+    assert.equal(okMock.calls.upsertPayloads.length, 1);
+
+    // 3. L1 hit bypasses both L2 and upstream fetch
+    const memRes = await lookupOpenFoodFactsProduct('3017620422003', okFetch.fetchImpl, undefined, okAdapter);
+    assert.equal(memRes.cacheSource, 'memory');
+    assert.equal(okMock.calls.selectCount, 1); // unchanged from first lookup
+    assert.equal(okFetch.getCount(), 1);
+
+    // 4. Clearing L1 retrieves from L2 Supabase with zero upstream fetch and touches last_accessed_at
+    clearOpenFoodFactsCacheAndLimits();
+    const dbRes = await lookupOpenFoodFactsProduct('3017620422003', okFetch.fetchImpl, undefined, okAdapter);
+    assert.equal(dbRes.cached, true);
+    assert.equal(dbRes.cacheSource, 'supabase');
+    assert.equal(okFetch.getCount(), 1);
+    assert.ok(okMock.calls.gtFilters.some((f) => f.col === 'expires_at'));
+    assert.equal(okMock.calls.touchUpdates.length, 1);
+    assert.ok(okLog.infos.some((l) => l.message.includes('Hit.')));
+
+    // 5. Returned Supabase upsert error is logged sanitized and never breaks live lookup or L1 cache
+    clearOpenFoodFactsCacheAndLimits();
+    const errWriteMock = createMockSupabase({
+      upsertError: {
+        code: '42501',
+        message:
+          'Denied with sb_secret_abc123 and sb_publishable_xyz987 and eyJhbGciOi.payload.sig and Bearer tok_secret_123',
+        hint: 'Check grants',
+      },
+    });
+    const errWriteLog = createSpyLogger();
+    const errWriteAdapter = createSupabaseProductCacheAdapter({
+      client: errWriteMock.client,
+      logger: errWriteLog.logger,
+    })!;
+    const errWriteFetch = makeFetchSpy();
+    const liveDespiteErr = await lookupOpenFoodFactsProduct(
+      '3017620422003',
+      errWriteFetch.fetchImpl,
+      undefined,
+      errWriteAdapter
+    );
+    assert.equal(liveDespiteErr.cacheSource, 'live');
+    assert.equal(await errWriteAdapter.upsert(liveDespiteErr), false);
+    const serializedErrLogs = JSON.stringify(errWriteLog.warns);
+    assert.ok(serializedErrLogs.includes('42501'));
+    assert.ok(serializedErrLogs.includes('[REDACTED_KEY]'));
+    assert.ok(serializedErrLogs.includes('[REDACTED_JWT]'));
+    assert.ok(serializedErrLogs.includes('Bearer [REDACTED]'));
+    assert.equal(serializedErrLogs.includes('sb_secret_abc123'), false);
+    assert.equal(serializedErrLogs.includes('sb_publishable_xyz987'), false);
+    assert.equal(serializedErrLogs.includes('eyJhbGciOi.payload.sig'), false);
+    assert.equal(serializedErrLogs.includes('tok_secret_123'), false);
+
+    // L1 cache still serves subsequent lookup
+    const l1AfterWriteErr = await lookupOpenFoodFactsProduct(
+      '3017620422003',
+      errWriteFetch.fetchImpl,
+      undefined,
+      errWriteAdapter
+    );
+    assert.equal(l1AfterWriteErr.cacheSource, 'memory');
+    assert.equal(errWriteFetch.getCount(), 1);
+
+    // 6. Thrown exceptions on read and write are caught, sanitized, and fail open
+    const throwMock = createMockSupabase({
+      selectThrow: new Error('network boom Bearer secret_read_tok'),
+      upsertThrow: new Error('write boom sb_secret_write_key'),
+    });
+    const throwLog = createSpyLogger();
+    const throwAdapter = createSupabaseProductCacheAdapter({ client: throwMock.client, logger: throwLog.logger })!;
+    clearOpenFoodFactsCacheAndLimits();
+    const throwFetch = makeFetchSpy();
+    const liveAfterThrows = await lookupOpenFoodFactsProduct(
+      '3017620422003',
+      throwFetch.fetchImpl,
+      undefined,
+      throwAdapter
+    );
+    assert.equal(liveAfterThrows.cacheSource, 'live');
+    assert.equal(await throwAdapter.getFresh('3017620422003'), null);
+    assert.equal(await throwAdapter.upsert(liveAfterThrows), false);
+    const throwLogText = JSON.stringify(throwLog.warns);
+    assert.equal(throwLogText.includes('secret_read_tok'), false);
+    assert.equal(throwLogText.includes('sb_secret_write_key'), false);
+
+    // 7. Returned Supabase read error + invalid payload + touch error handled safely
+    const readErrMock = createMockSupabase({
+      selectError: { code: 'PGRST205', message: 'relation missing sb_secret_read_err' },
+    });
+    const readErrLog = createSpyLogger();
+    const readErrAdapter = createSupabaseProductCacheAdapter({
+      client: readErrMock.client,
+      logger: readErrLog.logger,
+    })!;
+    clearOpenFoodFactsCacheAndLimits();
+    const readErrFetch = makeFetchSpy();
+    const liveAfterReadErr = await lookupOpenFoodFactsProduct(
+      '3017620422003',
+      readErrFetch.fetchImpl,
+      undefined,
+      readErrAdapter
+    );
+    assert.equal(liveAfterReadErr.cacheSource, 'live');
+    assert.ok(JSON.stringify(readErrLog.warns).includes('PGRST205'));
+    assert.equal(JSON.stringify(readErrLog.warns).includes('sb_secret_read_err'), false);
+
+    const invalidPayloadMock = createMockSupabase({
+      initialRow: {
+        source: 'openfoodfacts',
+        external_id: '3017620422003',
+        payload: 'not-an-object',
+        expires_at: new Date(Date.now() + 60_000).toISOString(),
+        fetched_at: new Date().toISOString(),
+      },
+    });
+    const invalidPayloadLog = createSpyLogger();
+    const invalidPayloadAdapter = createSupabaseProductCacheAdapter({
+      client: invalidPayloadMock.client,
+      logger: invalidPayloadLog.logger,
+    })!;
+    assert.equal(await invalidPayloadAdapter.getFresh('3017620422003'), null);
+    assert.ok(invalidPayloadLog.warns.some((w) => w.message.includes('Invalid cached payload shape')));
+
+    const touchErrMock = createMockSupabase({
+      initialRow: writtenRow,
+      touchError: { code: '42501', message: 'touch denied Bearer tok_touch' },
+    });
+    const touchErrLog = createSpyLogger();
+    const touchErrAdapter = createSupabaseProductCacheAdapter({
+      client: touchErrMock.client,
+      logger: touchErrLog.logger,
+    })!;
+    const touchHit = await touchErrAdapter.getFresh('3017620422003');
+    assert.equal(touchHit?.cacheSource, 'supabase');
+    await new Promise((r) => setTimeout(r, 10));
+    const touchWarnText = JSON.stringify(touchErrLog.warns);
+    assert.ok(touchWarnText.includes('last_accessed_at'));
+    assert.equal(touchWarnText.includes('tok_touch'), false);
+
+    // 8. Expired L2 entry (both DB filter and defensive JS expiry check) triggers live refetch + re-upsert
+    const expiredRow: Row = {
+      ...writtenRow,
+      fetched_at: new Date(Date.now() - 48 * 60 * 60 * 1000).toISOString(),
+      expires_at: new Date(Date.now() - 60_000).toISOString(),
+    };
+    const expiredMock = createMockSupabase({ initialRow: expiredRow, ignoreGtFilter: true });
+    const expiredLog = createSpyLogger();
+    const expiredAdapter = createSupabaseProductCacheAdapter({
+      client: expiredMock.client,
+      logger: expiredLog.logger,
+    })!;
+    clearOpenFoodFactsCacheAndLimits();
+    const expiredFetch = makeFetchSpy();
+    const refreshed = await lookupOpenFoodFactsProduct(
+      '3017620422003',
+      expiredFetch.fetchImpl,
+      undefined,
+      expiredAdapter
+    );
+    assert.equal(refreshed.cacheSource, 'live');
+    assert.equal(expiredFetch.getCount(), 1);
+    assert.equal(expiredMock.calls.upsertPayloads.length, 1);
   });
 
   it('self-captured FSSAI dataset directory provides templates without fabricated images or annotations', () => {

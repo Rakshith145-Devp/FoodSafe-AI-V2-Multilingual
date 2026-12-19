@@ -219,76 +219,227 @@ interface CloudSyncRecordDto {
   updatedAt: string;
   productName: string;
   source: ScanSource;
-  ocrConfidence?: number;
+  ocrConfidence?: number | null;
   verdict: Verdict;
   correctedManually?: boolean;
   extracted: {
     ingredients: string[];
     declaredContains: AllergenId[];
     mayContain: AllergenId[];
-    additives: Array<{ code: string; name: string; concern: boolean }>;
+    rawDeclaredTerms?: string[];
+    rawMayTerms?: string[];
+    additives: Array<{
+      code: string;
+      name: string;
+      note?: string;
+      concern: boolean;
+      ins?: string | null;
+      commonName?: string | null;
+      functionClass?: string | null;
+      source?: string | null;
+      relatedAllergen?: AllergenId | null;
+    }>;
+    additivesReliable?: boolean | null;
     expiry: {
-      iso?: string;
+      iso?: string | null;
       status: ExtractedLabel['expiry']['status'];
-      text?: string;
+      text?: string | null;
+      labelType?: ExtractedLabel['expiry']['labelType'] | null;
+      precision?: ExtractedLabel['expiry']['precision'] | null;
+      note?: string | null;
+      candidates?: Array<{
+        raw: string;
+        kind: NonNullable<ExtractedLabel['expiry']['candidates']>[number]['kind'];
+        iso?: string | null;
+        precision?: 'day' | 'month' | null;
+      }>;
     };
-    sugarPer100g?: number;
-    sodiumMgPer100g?: number;
-    saturatedFatPer100g?: number;
-    cholesterolMgPer100g?: number;
-    caloriesKcalPer100g?: number;
-    proteinPer100g?: number;
-    fibrePer100g?: number;
-    calciumMgPer100g?: number;
-    ironMgPer100g?: number;
-    potassiumMgPer100g?: number;
-    servingSizeText?: string;
-    analysisCompleteness?: ExtractedLabel['analysisCompleteness'];
+    mrp?: {
+      text: string;
+      amount?: number | null;
+      currency?: string | null;
+    } | null;
+    manufacturingDate?: {
+      text: string;
+      iso?: string | null;
+      precision?: 'day' | 'month' | null;
+      kind: 'mfg' | 'packed';
+    } | null;
+    shelfLife?: string | null;
+    sugarPer100g?: number | null;
+    sodiumMgPer100g?: number | null;
+    saturatedFatPer100g?: number | null;
+    transFatPer100g?: number | null;
+    cholesterolMgPer100g?: number | null;
+    caloriesKcalPer100g?: number | null;
+    proteinPer100g?: number | null;
+    fibrePer100g?: number | null;
+    calciumMgPer100g?: number | null;
+    ironMgPer100g?: number | null;
+    potassiumMgPer100g?: number | null;
+    servingSizeText?: string | null;
+    warnings?: string[];
+    unreadableFields?: string[];
+    extractionNotes?: string[];
+    analysisCompleteness?: ExtractedLabel['analysisCompleteness'] | null;
+    detectedBarcode?: string | null;
   };
+  findings?: ScanResult['findings'];
   findingsCount: number;
+  openFoodFacts?: ScanResult['openFoodFacts'] | null;
+  offCrossCheck?: ScanResult['offCrossCheck'] | null;
   aiExplanations?: Partial<Record<LanguageCode, AiExplanation>>;
   syncedAt: string;
 }
 
+function toOptNum(v: unknown): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+}
+
+function toOptStr(v: unknown): string | undefined {
+  return typeof v === 'string' && v.trim() ? v.trim() : undefined;
+}
+
 export function hydrateScanFromCloudDto(dto: CloudSyncRecordDto, profile: Profile): ScanResult {
-  const reconstructedExtracted = buildExtractedFromVision({
+  const confidence = toOptNum(dto.ocrConfidence);
+  const extDto = dto.extracted;
+  const syntheticRawText =
+    extDto.ingredients.length > 0 ? `Ingredients: ${extDto.ingredients.join(', ')}` : '';
+
+  const baseReconstructed = buildExtractedFromVision({
     productName: dto.productName,
-    rawText: dto.extracted.ingredients.length > 0 ? `Ingredients: ${dto.extracted.ingredients.join(', ')}` : '',
-    ingredients: dto.extracted.ingredients ?? [],
-    declaredContains: dto.extracted.declaredContains ?? [],
-    mayContain: dto.extracted.mayContain ?? [],
-    additives: (dto.extracted.additives ?? []).map((a) => ({ code: a.code, name: a.name })),
-    expiryText: dto.extracted.expiry?.text ?? null,
-    expiryIso: dto.extracted.expiry?.iso ?? null,
-    sugarPer100g: dto.extracted.sugarPer100g ?? null,
-    sodiumMgPer100g: dto.extracted.sodiumMgPer100g ?? null,
+    rawText: syntheticRawText,
+    ingredients: extDto.ingredients ?? [],
+    declaredContains: extDto.declaredContains ?? [],
+    mayContain: extDto.mayContain ?? [],
+    additives: (extDto.additives ?? []).map((a) => ({ code: a.code, name: a.name })),
+    expiryText: toOptStr(extDto.expiry?.text) ?? null,
+    expiryIso: toOptStr(extDto.expiry?.iso) ?? null,
+    sugarPer100g: toOptNum(extDto.sugarPer100g) ?? null,
+    sodiumMgPer100g: toOptNum(extDto.sodiumMgPer100g) ?? null,
     saltGPer100g: null,
-    saturatedFatPer100g: dto.extracted.saturatedFatPer100g ?? null,
-    cholesterolMgPer100g: dto.extracted.cholesterolMgPer100g ?? null,
-    caloriesKcalPer100g: dto.extracted.caloriesKcalPer100g ?? null,
-    proteinPer100g: dto.extracted.proteinPer100g ?? null,
-    fibrePer100g: dto.extracted.fibrePer100g ?? null,
-    calciumMgPer100g: dto.extracted.calciumMgPer100g ?? null,
-    ironMgPer100g: dto.extracted.ironMgPer100g ?? null,
-    potassiumMgPer100g: dto.extracted.potassiumMgPer100g ?? null,
-    servingSizeText: dto.extracted.servingSizeText ?? null,
-    confidence: dto.ocrConfidence ?? 90,
-    unreadableFields: [],
-    notes: [],
+    saturatedFatPer100g: toOptNum(extDto.saturatedFatPer100g) ?? null,
+    transFatPer100g: toOptNum(extDto.transFatPer100g) ?? null,
+    cholesterolMgPer100g: toOptNum(extDto.cholesterolMgPer100g) ?? null,
+    caloriesKcalPer100g: toOptNum(extDto.caloriesKcalPer100g) ?? null,
+    proteinPer100g: toOptNum(extDto.proteinPer100g) ?? null,
+    fibrePer100g: toOptNum(extDto.fibrePer100g) ?? null,
+    calciumMgPer100g: toOptNum(extDto.calciumMgPer100g) ?? null,
+    ironMgPer100g: toOptNum(extDto.ironMgPer100g) ?? null,
+    potassiumMgPer100g: toOptNum(extDto.potassiumMgPer100g) ?? null,
+    servingSizeText: toOptStr(extDto.servingSizeText) ?? null,
+    detectedBarcode: toOptStr(extDto.detectedBarcode) ?? null,
+    confidence: confidence ?? 90,
+    unreadableFields: extDto.unreadableFields ?? [],
+    notes: extDto.extractionNotes ?? [],
   });
 
-  reconstructedExtracted.expiry = {
-    ...reconstructedExtracted.expiry,
-    iso: dto.extracted.expiry?.iso ?? reconstructedExtracted.expiry.iso,
-    status: dto.extracted.expiry?.status ?? reconstructedExtracted.expiry.status,
-    text: dto.extracted.expiry?.text ?? reconstructedExtracted.expiry.text,
-  };
-  if (dto.extracted.analysisCompleteness) {
-    reconstructedExtracted.analysisCompleteness = dto.extracted.analysisCompleteness;
-  }
+  // Preserve rich additive metadata saved from the original scan instead of dropping fields
+  const hydratedAdditives: ExtractedLabel['additives'] =
+    (extDto.additives ?? []).length > 0
+      ? (extDto.additives ?? []).map((a) => {
+          const matchedBase = baseReconstructed.additives.find(
+            (b) => b.code.toLowerCase() === a.code.toLowerCase() || b.name.toLowerCase() === a.name.toLowerCase()
+          );
+          return {
+            code: a.code || matchedBase?.code || '',
+            name: a.name || matchedBase?.name || a.code,
+            note: a.note ?? matchedBase?.note ?? 'Detected on label',
+            concern: Boolean(a.concern),
+            ...(toOptStr(a.ins) ?? matchedBase?.ins ? { ins: toOptStr(a.ins) ?? matchedBase?.ins } : {}),
+            ...(toOptStr(a.commonName) ?? matchedBase?.commonName
+              ? { commonName: toOptStr(a.commonName) ?? matchedBase?.commonName }
+              : {}),
+            ...(toOptStr(a.functionClass) ?? matchedBase?.functionClass
+              ? { functionClass: toOptStr(a.functionClass) ?? matchedBase?.functionClass }
+              : {}),
+            ...(toOptStr(a.source) ?? matchedBase?.source
+              ? { source: toOptStr(a.source) ?? matchedBase?.source }
+              : {}),
+            ...(a.relatedAllergen !== undefined
+              ? { relatedAllergen: a.relatedAllergen }
+              : matchedBase?.relatedAllergen !== undefined
+                ? { relatedAllergen: matchedBase.relatedAllergen }
+                : {}),
+          };
+        })
+      : [];
 
-  const assessed = assess(reconstructedExtracted, profile, dto.ocrConfidence);
-  const nutritionalBenefits = evaluateNutritionalBenefits(reconstructedExtracted, dto.ocrConfidence);
+  const hydratedCandidates = Array.isArray(extDto.expiry?.candidates)
+    ? extDto.expiry.candidates.map((c) => ({
+        raw: c.raw,
+        kind: c.kind,
+        ...(toOptStr(c.iso) ? { iso: toOptStr(c.iso) } : {}),
+        ...(c.precision === 'day' || c.precision === 'month' ? { precision: c.precision } : {}),
+      }))
+    : undefined;
+
+  const reconstructedExtracted: ExtractedLabel = {
+    ...baseReconstructed,
+    rawDeclaredTerms: extDto.rawDeclaredTerms ?? baseReconstructed.rawDeclaredTerms ?? [],
+    rawMayTerms: extDto.rawMayTerms ?? baseReconstructed.rawMayTerms ?? [],
+    additives: hydratedAdditives,
+    ...(typeof extDto.additivesReliable === 'boolean'
+      ? { additivesReliable: extDto.additivesReliable }
+      : {}),
+    expiry: {
+      status: extDto.expiry?.status ?? baseReconstructed.expiry.status,
+      ...(toOptStr(extDto.expiry?.iso) ? { iso: toOptStr(extDto.expiry?.iso) } : {}),
+      ...(toOptStr(extDto.expiry?.text) ? { text: toOptStr(extDto.expiry?.text) } : {}),
+      ...(extDto.expiry?.labelType ? { labelType: extDto.expiry.labelType } : {}),
+      ...(extDto.expiry?.precision ? { precision: extDto.expiry.precision } : {}),
+      ...(toOptStr(extDto.expiry?.note) ? { note: toOptStr(extDto.expiry?.note) } : {}),
+      ...(hydratedCandidates && hydratedCandidates.length > 0 ? { candidates: hydratedCandidates } : {}),
+    },
+    mrp: extDto.mrp
+      ? {
+          text: extDto.mrp.text,
+          ...(toOptNum(extDto.mrp.amount) !== undefined ? { amount: toOptNum(extDto.mrp.amount) } : {}),
+          ...(toOptStr(extDto.mrp.currency) ? { currency: toOptStr(extDto.mrp.currency) } : {}),
+        }
+      : undefined,
+    manufacturingDate: extDto.manufacturingDate
+      ? {
+          text: extDto.manufacturingDate.text,
+          ...(toOptStr(extDto.manufacturingDate.iso)
+            ? { iso: toOptStr(extDto.manufacturingDate.iso) }
+            : {}),
+          ...(extDto.manufacturingDate.precision
+            ? { precision: extDto.manufacturingDate.precision }
+            : {}),
+          kind: extDto.manufacturingDate.kind,
+        }
+      : undefined,
+    shelfLife: toOptStr(extDto.shelfLife),
+    sugarPer100g: toOptNum(extDto.sugarPer100g),
+    sodiumMgPer100g: toOptNum(extDto.sodiumMgPer100g),
+    saturatedFatPer100g: toOptNum(extDto.saturatedFatPer100g),
+    transFatPer100g: toOptNum(extDto.transFatPer100g),
+    cholesterolMgPer100g: toOptNum(extDto.cholesterolMgPer100g),
+    caloriesKcalPer100g: toOptNum(extDto.caloriesKcalPer100g),
+    proteinPer100g: toOptNum(extDto.proteinPer100g),
+    fibrePer100g: toOptNum(extDto.fibrePer100g),
+    calciumMgPer100g: toOptNum(extDto.calciumMgPer100g),
+    ironMgPer100g: toOptNum(extDto.ironMgPer100g),
+    potassiumMgPer100g: toOptNum(extDto.potassiumMgPer100g),
+    servingSizeText: toOptStr(extDto.servingSizeText),
+    warnings: Array.isArray(extDto.warnings) ? extDto.warnings : baseReconstructed.warnings,
+    unreadableFields: Array.isArray(extDto.unreadableFields)
+      ? extDto.unreadableFields
+      : baseReconstructed.unreadableFields,
+    extractionNotes: Array.isArray(extDto.extractionNotes)
+      ? extDto.extractionNotes
+      : baseReconstructed.extractionNotes,
+    analysisCompleteness: extDto.analysisCompleteness ?? baseReconstructed.analysisCompleteness,
+    ...(toOptStr(extDto.detectedBarcode) ? { detectedBarcode: toOptStr(extDto.detectedBarcode) } : {}),
+  };
+
+  // Preserve historical findings snapshot when available; fall back to recomputing for legacy pre-P2 rows
+  const hasHistoricalFindings = Array.isArray(dto.findings) && dto.findings.length > 0;
+  const assessed = hasHistoricalFindings
+    ? null
+    : assess(reconstructedExtracted, profile, confidence);
+  const nutritionalBenefits = evaluateNutritionalBenefits(reconstructedExtracted, confidence);
 
   return {
     id: dto.id,
@@ -297,16 +448,15 @@ export function hydrateScanFromCloudDto(dto: CloudSyncRecordDto, profile: Profil
     updatedAt: dto.updatedAt,
     productName: dto.productName,
     source: dto.source,
-    ocrConfidence: dto.ocrConfidence,
-    rawText:
-      dto.extracted.ingredients.length > 0
-        ? `Ingredients: ${dto.extracted.ingredients.join(', ')}`
-        : '',
+    ocrConfidence: confidence,
+    rawText: syntheticRawText,
     extracted: reconstructedExtracted,
-    findings: assessed.findings,
-    verdict: dto.verdict ?? assessed.verdict,
+    findings: hasHistoricalFindings ? dto.findings! : assessed!.findings,
+    verdict: dto.verdict ?? assessed?.verdict ?? 'caution',
     nutritionalBenefits,
     correctedManually: dto.correctedManually,
+    ...(dto.openFoodFacts ? { openFoodFacts: dto.openFoodFacts } : {}),
+    ...(dto.offCrossCheck ? { offCrossCheck: dto.offCrossCheck } : {}),
     ...(dto.aiExplanations && Object.keys(dto.aiExplanations).length > 0
       ? { aiExplanations: dto.aiExplanations }
       : {}),
@@ -369,6 +519,7 @@ export async function clearCloudScans(accessToken: string): Promise<boolean> {
  * - Deduplicates by `id`
  * - Never deletes unsynced local scans
  * - Preserves local photo thumbnails & full rawText when the local copy is at least as fresh
+ * - Preserves Open Food Facts / cross-check data when a newer cloud copy comes from an older schema
  */
 export function mergeScanHistories(localScans: ScanResult[], cloudScans: ScanResult[]): ScanResult[] {
   const byId = new Map<string, ScanResult>();
@@ -394,13 +545,19 @@ export function mergeScanHistories(localScans: ScanResult[], cloudScans: ScanRes
     }
 
     if (cloudTs > existingTs) {
+      const mergedExplanations =
+        cloud.aiExplanations || existing.aiExplanations
+          ? { ...cloud.aiExplanations, ...existing.aiExplanations }
+          : undefined;
       byId.set(cloud.id, {
         ...cloud,
         thumbUrl: existing.thumbUrl,
         thumbUrls: existing.thumbUrls,
         photoCount: existing.photoCount,
         rawText: existing.rawText || cloud.rawText,
-        aiExplanations: existing.aiExplanations,
+        openFoodFacts: cloud.openFoodFacts ?? existing.openFoodFacts,
+        offCrossCheck: cloud.offCrossCheck ?? existing.offCrossCheck,
+        ...(mergedExplanations ? { aiExplanations: mergedExplanations } : {}),
       });
     } else {
       byId.set(cloud.id, {

@@ -1,6 +1,6 @@
 import { Cloud, CloudOff, RefreshCw, Sparkles, WifiOff } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
-import { cn } from '@/lib/ui';
+import { cn } from '@/lib/uiUtils';
 import type { ConnectionMode, SyncStatus } from '@/types';
 
 export function ConnectionStatusChip({

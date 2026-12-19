@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, CheckCircle2, CloudOff, Lock, Mail, RefreshCw, UserRound, X } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { hydrateSupabasePublicConfig, isSupabaseConfigured } from '@/lib/supabase';
-import { BrandLogo, cn } from '@/lib/ui';
+import { BrandLogo } from '@/lib/ui';
+import { cn } from '@/lib/uiUtils';
 
 export type AuthModalMode = 'signin' | 'register' | 'reset' | 'update-password';
 

@@ -237,6 +237,7 @@ interface ParsedNutrition {
   sugar?: number;
   sodiumMg?: number;
   saturatedFat?: number;
+  transFat?: number;
   cholesterolMg?: number;
   caloriesKcal?: number;
   protein?: number;
@@ -265,6 +266,13 @@ function extractNutrition(rawText: string): ParsedNutrition {
   let saturatedFat: number | undefined;
   const sf1 = rawText.match(/(?:saturated\s*(?:fat(?:ty\s*acids?)?)?|saturates)\s*:?\s*([\d.]+)\s*g/i);
   if (sf1) saturatedFat = parseFloat(sf1[1]);
+
+  let transFat: number | undefined;
+  const tf1 = rawText.match(/\btrans[-\s]+fat(?:ty\s*acids?)?\s*:?\s*([\d.]+)\s*g\b/i);
+  if (tf1) {
+    const parsedTf = parseFloat(tf1[1]);
+    if (Number.isFinite(parsedTf) && parsedTf >= 0) transFat = parsedTf;
+  }
 
   let cholesterolMg: number | undefined;
   const ch1 = rawText.match(/cholesterol\s*:?\s*([\d.]+)\s*(mg|g)/i);
@@ -305,6 +313,7 @@ function extractNutrition(rawText: string): ParsedNutrition {
     sugar,
     sodiumMg,
     saturatedFat,
+    transFat,
     cholesterolMg,
     caloriesKcal,
     protein,
@@ -378,6 +387,7 @@ export function extractLabel(rawText: string, ocrConfidence?: number): Extracted
     sugar,
     sodiumMg,
     saturatedFat,
+    transFat,
     cholesterolMg,
     caloriesKcal,
     protein,
@@ -430,6 +440,7 @@ export function extractLabel(rawText: string, ocrConfidence?: number): Extracted
     sugarPer100g: sugar,
     sodiumMgPer100g: sodiumMg,
     saturatedFatPer100g: saturatedFat,
+    transFatPer100g: transFat,
     cholesterolMgPer100g: cholesterolMg,
     caloriesKcalPer100g: caloriesKcal,
     proteinPer100g: protein,
@@ -544,6 +555,7 @@ export function extractLabelFromPhotos(
   const sugarPer100g = perPhoto.find((p) => p.label.sugarPer100g !== undefined)?.label.sugarPer100g;
   const sodiumMgPer100g = perPhoto.find((p) => p.label.sodiumMgPer100g !== undefined)?.label.sodiumMgPer100g;
   const saturatedFatPer100g = perPhoto.find((p) => p.label.saturatedFatPer100g !== undefined)?.label.saturatedFatPer100g;
+  const transFatPer100g = perPhoto.find((p) => p.label.transFatPer100g !== undefined)?.label.transFatPer100g;
   const cholesterolMgPer100g = perPhoto.find((p) => p.label.cholesterolMgPer100g !== undefined)?.label.cholesterolMgPer100g;
   const caloriesKcalPer100g = perPhoto.find((p) => p.label.caloriesKcalPer100g !== undefined)?.label.caloriesKcalPer100g;
   const proteinPer100g = perPhoto.find((p) => p.label.proteinPer100g !== undefined)?.label.proteinPer100g;
@@ -611,6 +623,7 @@ export function extractLabelFromPhotos(
     sugarPer100g,
     sodiumMgPer100g,
     saturatedFatPer100g,
+    transFatPer100g,
     cholesterolMgPer100g,
     caloriesKcalPer100g,
     proteinPer100g,
@@ -1831,6 +1844,10 @@ export function buildExtractedFromVision(vision: VisionExtraction): ExtractedLab
         : nutritionFallback.sodiumMg;
   const saturatedFatPer100g =
     typeof vision.saturatedFatPer100g === 'number' ? vision.saturatedFatPer100g : nutritionFallback.saturatedFat;
+  const transFatPer100g =
+    typeof vision.transFatPer100g === 'number' && Number.isFinite(vision.transFatPer100g) && vision.transFatPer100g >= 0
+      ? vision.transFatPer100g
+      : nutritionFallback.transFat;
   const cholesterolMgPer100g =
     typeof vision.cholesterolMgPer100g === 'number' ? vision.cholesterolMgPer100g : nutritionFallback.cholesterolMg;
   const caloriesKcalPer100g =
@@ -1902,6 +1919,7 @@ export function buildExtractedFromVision(vision: VisionExtraction): ExtractedLab
     sugarPer100g,
     sodiumMgPer100g,
     saturatedFatPer100g,
+    transFatPer100g,
     cholesterolMgPer100g,
     caloriesKcalPer100g,
     proteinPer100g,
