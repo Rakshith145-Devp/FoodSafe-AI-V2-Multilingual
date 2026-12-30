@@ -22,6 +22,7 @@ import {
   signInWithSupabase,
   signOutAccount,
   signOutWithSupabase,
+  updateAccountDisplayName,
   updatePasswordForSession,
 } from '@/lib/auth';
 import { useConnectivityState } from '@/lib/connectivity';
@@ -372,8 +373,79 @@ export default function App() {
     [persistProfileState, profile, t]
   );
 
+  const handleUpdateAccountName = useCallback(
+    async (nextName: string) => {
+      if (!user) return;
+      if (authInFlightRef.current) return;
+      authInFlightRef.current = true;
+      try {
+        const result = await updateAccountDisplayName({
+          user,
+          name: nextName,
+          currentProfile: profileRef.current,
+          isOnline: connectivity.isOnline && !connectivity.localOnlyMode,
+        });
+        touchedRef.current.user = true;
+        touchedRef.current.profile = true;
+        setUser(result.user);
+        setProfile(result.profile);
+        persistProfile(result.profile);
+        if (result.authMetadataSynced && !result.cloudProfileSynced) {
+          setToast(t('auth.nameUpdatedPartialToast'));
+        } else {
+          setToast(t('auth.nameUpdatedToast'));
+        }
+      } finally {
+        authInFlightRef.current = false;
+      }
+    },
+    [connectivity.isOnline, connectivity.localOnlyMode, t, user]
+  );
+
   const handleSaveProfile = (nextProfile: Profile) => {
-    const withLang = { ...nextProfile, language, syncConsent };
+    const withLang = normalizeProfile({ ...nextProfile, language, syncConsent });
+    const trimmedName = (withLang.name ?? '').trim();
+    if (
+      user &&
+      trimmedName.length >= 2 &&
+      trimmedName.length <= 120 &&
+      trimmedName !== user.name &&
+      !authInFlightRef.current
+    ) {
+      // Persist locally first and let updateAccountDisplayName perform the single
+      // cloud write for both Auth metadata and user_profiles (avoiding a racing
+      // upsertCloudProfile call that could overwrite pendingProfileSync).
+      touchedRef.current.profile = true;
+      setProfile(withLang);
+      persistProfile(withLang);
+      saveAccountProfile(user.id, withLang);
+      authInFlightRef.current = true;
+      void updateAccountDisplayName({
+        user,
+        name: trimmedName,
+        currentProfile: withLang,
+        isOnline: connectivity.isOnline && !connectivity.localOnlyMode,
+      })
+        .then((res) => {
+          touchedRef.current.user = true;
+          touchedRef.current.profile = true;
+          setUser(res.user);
+          setProfile(res.profile);
+          persistProfile(res.profile);
+          setToast(
+            res.authMetadataSynced && !res.cloudProfileSynced
+              ? t('auth.nameUpdatedPartialToast')
+              : t('profile.savedToast')
+          );
+        })
+        .catch(() => {
+          setToast(t('profile.savedToast'));
+        })
+        .finally(() => {
+          authInFlightRef.current = false;
+        });
+      return;
+    }
     persistProfileState(withLang);
     setToast(t('profile.savedToast'));
   };
@@ -656,6 +728,7 @@ export default function App() {
   );
 
   const handleSignIn = async (email: string, password: string) => {
+    if (authInFlightRef.current) return;
     touchedRef.current.user = true;
     authInFlightRef.current = true;
     try {
@@ -679,17 +752,19 @@ export default function App() {
   };
 
   const handleRegister = async (name: string, email: string, password: string) => {
+    if (authInFlightRef.current) return { needsEmailConfirmation: false };
     touchedRef.current.user = true;
     authInFlightRef.current = true;
     try {
+      const trimmedName = name.trim();
       const initialProfile: Profile = {
         ...profile,
-        name: profile.name.trim() ? profile.name : name,
+        name: trimmedName,
         language,
         syncConsent,
       };
       const created = await registerWithSupabase({
-        name,
+        name: trimmedName,
         email,
         password,
         initialProfile,
@@ -709,7 +784,13 @@ export default function App() {
   };
 
   const handleResendConfirmation = async (email: string) => {
-    await resendConfirmationEmail(email);
+    if (authInFlightRef.current) return;
+    authInFlightRef.current = true;
+    try {
+      await resendConfirmationEmail(email);
+    } finally {
+      authInFlightRef.current = false;
+    }
   };
 
   const handleSignOut = () => {
@@ -725,12 +806,24 @@ export default function App() {
   };
 
   const handleResetPassword = async (email: string) => {
-    await requestPasswordReset(email);
+    if (authInFlightRef.current) return;
+    authInFlightRef.current = true;
+    try {
+      await requestPasswordReset(email);
+    } finally {
+      authInFlightRef.current = false;
+    }
   };
 
   const handleUpdatePassword = async (newPassword: string) => {
-    await updatePasswordForSession(newPassword);
-    setToast(t('auth.passwordUpdatedNotice'));
+    if (authInFlightRef.current) return;
+    authInFlightRef.current = true;
+    try {
+      await updatePasswordForSession(newPassword);
+      setToast(t('auth.passwordUpdatedNotice'));
+    } finally {
+      authInFlightRef.current = false;
+    }
   };
 
   const current = history.find((r) => r.id === currentId) ?? history[0] ?? null;
@@ -891,6 +984,7 @@ export default function App() {
             onSyncNow={() => void handleSyncNow(false)}
             onOpenAuth={() => setAuthOpen(true)}
             onSignOut={handleSignOut}
+            onUpdateAccountName={handleUpdateAccountName}
             onOpenAbout={() => navigateTo('about')}
           />
         )}

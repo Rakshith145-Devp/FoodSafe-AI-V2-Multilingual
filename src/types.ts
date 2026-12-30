@@ -40,8 +40,8 @@ export type NutrientMetricKey =
   | 'fibre';
 
 export type NutritionGoalId = NutrientMetricKey;
-export type ProfileCategory = 'allergy' | 'diet' | 'health_condition' | 'nutrition_goal';
-export type BuilderCategory = 'allergy' | 'diet' | 'health_condition';
+export type ProfileCategory = 'allergy' | 'diet' | 'health_condition' | 'food_avoid' | 'nutrition_goal';
+export type BuilderCategory = 'allergy' | 'diet' | 'health_condition' | 'food_avoid';
 
 export type NutritionalBenefitKey = 'protein' | 'fibre' | 'calcium' | 'iron' | 'potassium';
 export type NutritionalBenefitTier = 'rich' | 'source' | 'present';
@@ -50,7 +50,7 @@ export interface NutritionalBenefitItem {
   nutrient: NutritionalBenefitKey;
   value: number;
   unit: 'g' | 'mg';
-  basis: 'per_100g' | 'per_serving';
+  basis: 'per_100g' | 'per_serving' | 'unknown';
   tier: NutritionalBenefitTier;
   roleKey: string;
 }
@@ -58,8 +58,34 @@ export interface NutritionalBenefitItem {
 export interface NutritionalBenefitsReport {
   items: NutritionalBenefitItem[];
   servingSizeText?: string;
+  basis?: 'per_100g' | 'per_serving' | 'unknown';
   dataReliable: boolean;
   missingOrUnreliableNoteKey?: string;
+}
+
+export interface NutritionTableRow {
+  label: string;
+  unit?: string | null;
+  per100g?: number | null;
+  perServing?: number | null;
+  percentRda?: number | null;
+  sourceColumn?: 'per_100g' | 'per_serving' | 'percent_rda' | 'unknown';
+}
+
+export interface NutritionValuesSnapshot {
+  totalSugar?: number;
+  addedSugar?: number;
+  sodiumMg?: number;
+  saltG?: number;
+  saturatedFat?: number;
+  transFat?: number;
+  cholesterolMg?: number;
+  caloriesKcal?: number;
+  protein?: number;
+  fibre?: number;
+  calciumMg?: number;
+  ironMg?: number;
+  potassiumMg?: number;
 }
 
 export interface CustomNutrientRule {
@@ -197,9 +223,22 @@ export interface VisionExtraction {
   additives: VisionAdditiveInput[];
   expiryText: string | null;
   expiryIso: string | null;
+  mrpText?: string | null;
+  mrpAmount?: number | null;
+  manufacturingDateText?: string | null;
+  manufacturingDateIso?: string | null;
+  manufacturingDateKind?: 'mfg' | 'packed' | null;
+  shelfLifeText?: string | null;
+  productCategory?: string | null;
   sugarPer100g: number | null;
+  totalSugarPer100g?: number | null;
+  addedSugarPer100g?: number | null;
   sodiumMgPer100g: number | null;
   saltGPer100g: number | null;
+  nutritionBasis?: 'per_100g' | 'per_serving' | 'unknown' | null;
+  nutritionBasisNote?: string | null;
+  nutritionColumns?: string[];
+  nutritionRows?: NutritionTableRow[];
   saturatedFatPer100g?: number | null;
   transFatPer100g?: number | null;
   cholesterolMgPer100g?: number | null;
@@ -249,10 +288,25 @@ export interface ExtractedLabel {
     iso?: string;
     precision?: 'day' | 'month';
     kind: 'mfg' | 'packed';
+    status?: 'detected' | 'uncertain';
+    note?: string;
   };
   shelfLife?: string;
+  shelfLifeSource?: 'printed' | 'calculated';
+  shelfLifeBasis?: string;
+  productCategory?: string;
   sugarPer100g?: number;
+  totalSugarPer100g?: number;
+  addedSugarPer100g?: number;
   sodiumMgPer100g?: number;
+  saltGPer100g?: number;
+  sodiumSource?: 'printed' | 'derived_from_salt';
+  nutritionBasis?: 'per_100g' | 'per_serving' | 'unknown';
+  nutritionBasisNote?: string;
+  nutritionColumns?: string[];
+  nutritionRows?: NutritionTableRow[];
+  nutritionPerServing?: NutritionValuesSnapshot;
+  nutritionPercentRda?: Record<string, number>;
   saturatedFatPer100g?: number;
   transFatPer100g?: number;
   cholesterolMgPer100g?: number;
@@ -284,6 +338,8 @@ export type FindingEvidenceSource =
   | 'ingredient_list'
   | 'may_contain_notice'
   | 'nutrition_table'
+  | 'product_name'
+  | 'product_category'
   | 'custom_rule'
   | 'missing_data';
 

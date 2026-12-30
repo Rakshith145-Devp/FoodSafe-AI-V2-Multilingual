@@ -171,12 +171,21 @@ function escapeRegex(value: string): string {
 }
 
 function buildAdditiveMatcher(entry: AdditiveDictionaryEntry): RegExp {
-  const numPart = entry.ins.replace(/([a-z]+)$/i, '(?:\\s*$1)?');
-  const codePattern = `(?:e|ins)\\s*-?\\s*${numPart}(?:\\s*\\([ivx]+\\))?`;
-  const textAliases = entry.aliases
-    .filter((a) => !/^(?:e|ins)\s*-?\s*\d+/i.test(a))
-    .map((a) => `\\b${escapeRegex(a)}\\b`);
-  return new RegExp([`\\b${codePattern}\\b`, ...textAliases].join('|'), 'i');
+  const hasLetterSuffix = /[a-z]+$/i.test(entry.ins);
+  const numPart = entry.ins.replace(/([a-z]+)$/i, '\\s*$1');
+  const codePattern = hasLetterSuffix
+    ? `(?:e|ins)\\s*-?\\s*${numPart}(?:\\s*\\([ivx]+\\))?`
+    : `(?:e|ins)\\s*-?\\s*${numPart}(?!\\s*[a-d]\\b)(?:\\s*\\([ivx]+\\))?`;
+  const aliasPatterns = entry.aliases.map((a) => {
+    const m = a.match(/^(?:e|ins)\s*-?\s*(\d+[a-z]?)$/i);
+    if (m) {
+      const suffix = m[1].replace(/([a-z]+)$/i, '\\s*$1');
+      const lookahead = /[a-z]$/i.test(m[1]) ? '' : '(?!\\s*[a-d]\\b)';
+      return `\\b(?:e|ins)\\s*-?\\s*${suffix}${lookahead}\\b`;
+    }
+    return `\\b${escapeRegex(a)}\\b`;
+  });
+  return new RegExp([`\\b${codePattern}\\b`, ...aliasPatterns].join('|'), 'i');
 }
 
 export const ADDITIVE_META: {

@@ -65,6 +65,9 @@ export interface SyncScanSummaryPayload {
       kind: 'mfg' | 'packed';
     } | null;
     shelfLife: string | null;
+    shelfLifeSource?: 'printed' | 'calculated' | null;
+    shelfLifeBasis?: string | null;
+    productCategory?: string | null;
     sugarPer100g: number | null;
     sodiumMgPer100g: number | null;
     saturatedFatPer100g: number | null;
@@ -195,6 +198,9 @@ export function toSyncSummaryPayload(scan: ScanResult, ownerId: string): SyncSca
           }
         : null,
       shelfLife: nullableStr(ext.shelfLife),
+      shelfLifeSource: ext.shelfLifeSource ?? null,
+      shelfLifeBasis: nullableStr(ext.shelfLifeBasis),
+      productCategory: nullableStr(ext.productCategory),
       sugarPer100g: nullableNum(ext.sugarPer100g),
       sodiumMgPer100g: nullableNum(ext.sodiumMgPer100g),
       saturatedFatPer100g: nullableNum(ext.saturatedFatPer100g),

@@ -25,4 +25,5 @@ dist-ssr
 !.env.example
 .data/
 dev-dist/
+.vercel
 

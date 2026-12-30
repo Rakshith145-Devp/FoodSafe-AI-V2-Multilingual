@@ -66,6 +66,7 @@ export const BUILDER_CATEGORIES: BuilderCategory[] = [
   'allergy',
   'diet',
   'health_condition',
+  'food_avoid',
 ];
 
 export const MAX_CUSTOM_PROFILE_ENTRIES = 50;
@@ -74,6 +75,7 @@ export const PROFILE_CATEGORIES: ProfileCategory[] = [
   'allergy',
   'diet',
   'health_condition',
+  'food_avoid',
   'nutrition_goal',
 ];
 
@@ -1183,6 +1185,70 @@ const STOP_WORDS_FOR_NAME_MATCH = new Set([
   'watch',
 ]);
 
+const FOOD_IDENTITY_SYNONYMS: Array<string[]> = [
+  ['pickle', 'pickles', 'pickled', 'achar', 'achaar', 'uppinakayi', 'oorugai'],
+  ['noodle', 'noodles', 'ramen'],
+  ['chip', 'chips', 'crisp', 'crisps'],
+  ['biscuit', 'biscuits', 'cookie', 'cookies'],
+  ['candy', 'candies', 'toffee', 'toffees'],
+  ['chocolate', 'chocolates', 'choco'],
+  ['soft drink', 'soft drinks', 'soda', 'cola', 'aerated drink', 'carbonated beverage'],
+  ['energy drink', 'energy drinks'],
+  ['coffee', 'caffeine', 'espresso'],
+  ['onion', 'onions'],
+  ['garlic', 'garlics'],
+  ['mushroom', 'mushrooms'],
+  ['tomato', 'tomatoes'],
+  ['potato', 'potatoes'],
+  ['chilli', 'chillies', 'chili', 'chilies'],
+  ['brinjal', 'eggplant', 'aubergine'],
+  ['okra', 'ladyfinger', 'bhindi'],
+  ['coriander', 'cilantro', 'dhania'],
+  ['fenugreek', 'methi'],
+  ['turmeric', 'haldi'],
+  ['jaggery', 'gur', 'bella'],
+  ['honey', 'shahad'],
+];
+
+const NO_SINGULAR_SUFFIX_RE = /(?:ss|us|is|os|as)$/i;
+
+export function singularizeFoodWord(word: string): string {
+  const w = word.trim().toLowerCase();
+  if (w.length < 4 || NO_SINGULAR_SUFFIX_RE.test(w)) return w;
+  if (w.length >= 5 && w.endsWith('ies')) return `${w.slice(0, -3)}y`;
+  if (w.length >= 5 && w.endsWith('oes')) return w.slice(0, -2);
+  if (w.length >= 5 && /(?:ches|shes|xes|zes)$/.test(w)) return w.slice(0, -2);
+  if (w.endsWith('s')) return w.slice(0, -1);
+  return w;
+}
+
+export function expandFoodIdentityTerms(term: string): string[] {
+  const clean = term.trim().toLowerCase();
+  if (!clean) return [];
+  const out = new Set<string>([clean]);
+
+  // Add conservative singular form for single-word terms (e.g. "pickles" -> "pickle")
+  if (!clean.includes(' ')) {
+    const sing = singularizeFoodWord(clean);
+    if (sing.length >= 3) out.add(sing);
+    if (!clean.endsWith('s') && clean.length >= 4 && !NO_SINGULAR_SUFFIX_RE.test(clean) && !clean.endsWith('ed')) {
+      if (clean.endsWith('y') && !/[aeiou]y$/.test(clean)) {
+        out.add(`${clean.slice(0, -1)}ies`);
+      } else {
+        out.add(`${clean}s`);
+      }
+    }
+  }
+
+  for (const group of FOOD_IDENTITY_SYNONYMS) {
+    if (group.includes(clean) || group.includes(singularizeFoodWord(clean))) {
+      for (const alias of group) out.add(alias);
+    }
+  }
+
+  return Array.from(out);
+}
+
 export interface InferredCustomRuleSet {
   avoidTerms: string[];
   matchMode: 'eggs' | 'tree_nuts' | 'general';
@@ -1318,13 +1384,13 @@ export function inferCustomEntryRules(entry: CustomProfileEntry): InferredCustom
     inferredNutrients.push({ id: 'inferred_sodium_max', nutrient: 'sodium', operator: 'max', threshold: 300, unit: 'mg' });
   }
 
-  // Fallback for arbitrary custom allergy/diet names (e.g. "Kiwi allergy" -> match "kiwi")
+  // Fallback for arbitrary custom allergy/diet/food_avoid names (e.g. "Kiwi allergy" -> "kiwi", "Pickles" -> "pickles"/"pickle")
   if (
     entry.ingredientsToAvoid.length === 0 &&
     inferredAvoid.length === 0 &&
     inferredNutrients.length === 0 &&
     entry.nutrientsToMonitor.length === 0 &&
-    (entry.category === 'allergy' || entry.category === 'diet')
+    (entry.category === 'allergy' || entry.category === 'diet' || entry.category === 'food_avoid')
   ) {
     const tokens = lower
       .split(/[^a-z0-9]+/)
@@ -1335,7 +1401,18 @@ export function inferCustomEntryRules(entry: CustomProfileEntry): InferredCustom
     }
   }
 
-  const combinedAvoid = normalizeStringList([...entry.ingredientsToAvoid, ...inferredAvoid], 80, 150);
+  // Expand conservative singular/plural and well-known food-identity synonyms (e.g. pickles <-> pickle / achar / achaar)
+  const baseAvoid = [...entry.ingredientsToAvoid, ...inferredAvoid];
+  const expandedAvoid: string[] = [...baseAvoid];
+  for (const term of baseAvoid) {
+    const clean = term.trim().toLowerCase();
+    if (!clean) continue;
+    for (const v of expandFoodIdentityTerms(clean)) {
+      expandedAvoid.push(v);
+    }
+  }
+
+  const combinedAvoid = normalizeStringList(expandedAvoid, 100, 150);
   const nutrientMap = new Map<string, CustomNutrientRule>();
   for (const r of [...inferredNutrients, ...entry.nutrientsToMonitor]) {
     nutrientMap.set(`${r.nutrient}:${r.operator}`, r);
@@ -1353,6 +1430,7 @@ export function countActiveProfileRules(profile: Profile): {
   allergiesCount: number;
   dietsCount: number;
   healthCount: number;
+  foodAvoidCount: number;
   nutritionGoalsCount: number;
   customCount: number;
   total: number;
@@ -1363,6 +1441,7 @@ export function countActiveProfileRules(profile: Profile): {
   const customAllergies = custom.filter((c) => c.category === 'allergy').length;
   const customDiets = custom.filter((c) => c.category === 'diet').length;
   const customHealth = custom.filter((c) => c.category === 'health_condition' || c.category === 'nutrition_goal').length;
+  const foodAvoidCount = custom.filter((c) => c.category === 'food_avoid').length;
 
   const allergiesCount = norm.allergies.length + customAllergies;
   const dietsCount = norm.diets.length + customDiets;
@@ -1372,9 +1451,10 @@ export function countActiveProfileRules(profile: Profile): {
     allergiesCount,
     dietsCount,
     healthCount,
+    foodAvoidCount,
     nutritionGoalsCount: 0,
     customCount: custom.length,
-    total: allergiesCount + dietsCount + healthCount,
+    total: allergiesCount + dietsCount + healthCount + foodAvoidCount,
   };
 }
 

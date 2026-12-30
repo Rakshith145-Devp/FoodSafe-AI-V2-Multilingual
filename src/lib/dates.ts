@@ -68,13 +68,22 @@ function toTwoDigitYear(y: number): number {
 }
 
 function monthFromToken(token: string): number | null {
+  const hasOcrNoise = /[0158|]/.test(token) || /ivi|1v1/i.test(token);
   const rawLetters = token
     .toLowerCase()
     .replace(/ivi|1v1/g, 'm')
+    .replace(/0/g, 'o')
+    .replace(/[1|]/g, 'l')
+    .replace(/5/g, 's')
+    .replace(/8/g, 'b')
     .replace(/[^a-z]/g, '');
   if (rawLetters.length < 3) return null;
   const t = rawLetters.slice(0, 3);
   if (MONTHS[t]) return MONTHS[t];
+  // Only run fuzzy 1-char edit matching when token contains OCR noise characters or is a longer
+  // month spelling (>= 4 chars like "sept", "nove", "augu"). Plain 3-letter words like JAR, MAX,
+  // DAY, MAN, SET, SEC, ACT, OUT, OAT, NOT, NOW, NEW, FOR must never become months.
+  if (!hasOcrNoise && rawLetters.length < 4) return null;
   for (const key of Object.keys(MONTHS)) {
     let diffs = 0;
     for (let i = 0; i < 3; i++) {
@@ -99,22 +108,26 @@ function overlaps(spans: Array<[number, number]>, start: number, end: number): b
 }
 
 const CONTEXT_PATTERNS: Array<{ kind: Exclude<DateCandidateKind, 'unlabelled'>; re: RegExp }> = [
-  { kind: 'use_by', re: /\b(?:best\s+)?(?:use\s*by|u\.?\s*s\.?\s*e\.?\s*b\.?\s*y\.?|use\s*before|consume\s*(?:before|by))(?:\s*(?:date|dt\.?))?\b/gi },
-  { kind: 'expiry', re: /\b(?:date\s+of\s+expiry|e\.?\s*x\.?\s*p\.?(?:iry|ires?)?(?:\s*(?:date|dt\.?))?|valid\s*(?:till|until|upto|up\s*to))\b/gi },
-  { kind: 'best_before', re: /\b(?:best\s*before(?:\s*end)?|b\.?\s*[/]?\s*b\.?(?:\s*(?:date|dt\.?|e))?)\b/gi },
-  { kind: 'mfg', re: /\b(?:date\s+of\s+manufacture|m\.?\s*f\.?\s*[gd]\.?(?:\s*(?:date|dt\.?))?|manuf(?:actured|acturing)?(?:\s*(?:date|dt\.?|on))?|prod(?:uction)?\.?\s*(?:date|dt\.?)?)\b/gi },
-  { kind: 'packed', re: /\b(?:date\s+of\s+packing|p\.?\s*k\.?\s*[dg]\.?(?:\s*(?:date|dt\.?))?|packed(?:\s*(?:on|date|dt\.?))?|pack(?:aging|ing)?\s*(?:date|dt\.?)|bottled\s*on)\b/gi },
-  { kind: 'batch', re: /\b(?:batch(?:\s*(?:no\.?|#))?|b\.?\s*no\.?|lot(?:\s*(?:no\.?|#))?|l\.?\s*no\.?|lic(?:ence|ense)?\.?\s*no\.?|fssai|iso)\b/gi },
+  { kind: 'use_by', re: /(?<![A-Za-z])(?:best\s+)?(?:use\s*by|u\.?\s*s\.?\s*e\.?\s*b\.?\s*y\.?|use\s*before|consume\s*(?:before|by))(?:\s*(?:date|dt\.?))?(?![A-Za-z])/gi },
+  { kind: 'expiry', re: /(?<![A-Za-z])(?:date\s+of\s+expiry|e\.?\s*x\.?\s*p\.?(?:iry|ires?)?(?:\s*(?:date|dt\.?))?|valid\s*(?:till|until|upto|up\s*to))(?![A-Za-z])/gi },
+  { kind: 'best_before', re: /(?<![A-Za-z])(?:best\s*before(?:\s*end)?|b\.?\s*[/]?\s*b\.?(?:\s*(?:date|dt\.?|e))?)(?![A-Za-z])/gi },
+  { kind: 'mfg', re: /(?<![A-Za-z])(?:date\s+of\s+(?:manufacture|mfg\.?)|d\.?\s*o\.?\s*m\.?|m\.?\s*f\.?\s*[gd]\.?(?:\s*(?:date|dt\.?))?|manuf(?:actured|acturing)?(?:\s*(?:date|dt\.?|on))?|prod(?:uction)?\.?\s*(?:date|dt\.?)?)(?!\s+(?:by|at|for|in|under|near)\b)(?![A-Za-z])/gi },
+  { kind: 'packed', re: /(?<![A-Za-z])(?:date\s+of\s+(?:packing|packaging|pkd\.?)|d\.?\s*o\.?\s*p\.?|p\.?\s*(?:k\.?\s*[dg]|c\.?\s*k\.?\s*d)\.?(?:\s*(?:date|dt\.?))?|packed(?:\s*(?:on|date|dt\.?))?|pack(?:aging|ing)?\s*(?:date|dt\.?)|bottled\s*on)(?!\s+(?:by|at|for|in|under|near)\b)(?![A-Za-z])/gi },
+  { kind: 'batch', re: /(?<![A-Za-z])(?:(?:manufactured|marketed|packed|distributed|imported|bottled)\s+by|batch(?:\s*(?:no\.?|number|#))?|b\.?\s*no\.?|lot(?:\s*(?:no\.?|number|#))?|l\.?\s*no\.?|lic(?:en[cs]e)?\.?(?:\s*(?:no\.?|number|#))?|fssai|fssc|iso|gst(?:in)?|reg(?:n|istration)?\.?(?:\s*(?:no\.?|number|#))?|ref(?:erence)?\.?(?:\s*(?:no\.?|number|#))?|f\.?\s*y\.?|copyright|©|est(?:d|ablished)?\.?|since|address|plot(?:\s*no\.?|#)?|survey\s*no\.?|pin(?:\s*code)?)(?![A-Za-z])/gi },
 ];
 
-const EXPIRY_CONTEXT_RE = /\b(?:best\s*before(?:\s*end)?|b\.?\s*[/]?\s*b\.?(?:\s*(?:date|dt\.?|e))?|use\s*by|u\.?\s*s\.?\s*e\.?\s*b\.?\s*y\.?|use\s*before|consume\s*(?:before|by)|e\.?\s*x\.?\s*p\.?(?:iry|ires?)?(?:\s*(?:date|dt\.?))?|date\s+of\s+expiry|valid\s*(?:till|until|upto|up\s*to))\b/i;
-const MFG_PACKED_CONTEXT_RE = /\b(?:date\s+of\s+manufacture|m\.?\s*f\.?\s*[gd]\.?|manuf(?:actured|acturing)?|prod(?:uction)?\.?\s*date|date\s+of\s+packing|p\.?\s*k\.?\s*[dg]\.?|packed|pack(?:aging|ing)?\s*(?:date|dt\.?)|bottled\s*on)\b/i;
+const EXPIRY_CONTEXT_RE = /(?<![A-Za-z])(?:best\s*before(?:\s*end)?|b\.?\s*[/]?\s*b\.?(?:\s*(?:date|dt\.?|e))?|use\s*by|u\.?\s*s\.?\s*e\.?\s*b\.?\s*y\.?|use\s*before|consume\s*(?:before|by)|e\.?\s*x\.?\s*p\.?(?:iry|ires?)?(?:\s*(?:date|dt\.?))?|date\s+of\s+expiry|valid\s*(?:till|until|upto|up\s*to))(?![A-Za-z])/i;
+const MFG_PACKED_CONTEXT_RE = /(?<![A-Za-z])(?:date\s+of\s+(?:manufacture|mfg\.?)|d\.?\s*o\.?\s*m\.?|m\.?\s*f\.?\s*[gd]\.?|manuf(?:actured|acturing)?(?:\s*(?:date|dt\.?|on))?|prod(?:uction)?\.?\s*date|date\s+of\s+(?:packing|packaging|pkd\.?)|d\.?\s*o\.?\s*p\.?|p\.?\s*(?:k\.?\s*[dg]|c\.?\s*k\.?\s*d)\.?|packed(?:\s*(?:on|date|dt\.?))?|pack(?:aging|ing)?\s*(?:date|dt\.?)|bottled\s*on)(?!\s+(?:by|at|for|in|under|near)\b)(?![A-Za-z])/i;
+const NON_DATE_CONTEXT_RE = /(?<![A-Za-z])(?:(?:manufactured|marketed|packed|distributed|imported|bottled)\s+by|batch(?:\s*(?:no\.?|number|#))?|b\.?\s*no\.?|lot(?:\s*(?:no\.?|number|#))?|l\.?\s*no\.?|lic(?:en[cs]e)?\.?(?:\s*(?:no\.?|number|#))?|fssai|fssc|iso|gst(?:in)?|reg(?:n|istration)?\.?(?:\s*(?:no\.?|number|#))?|ref(?:erence)?\.?(?:\s*(?:no\.?|number|#))?|f\.?\s*y\.?|copyright|©|est(?:d|ablished)?\.?|since|address|plot(?:\s*no\.?|#)?|survey\s*no\.?|pin(?:\s*code)?)(?![A-Za-z])/i;
+
+const TRAILING_FOLLOWED_BY_DATE_RE = /^\s*[:.=/-]*\s*(?:20\d{2}[/.-]\d{1,2}|\d{1,2}\s*[/.\-\s]\s*(?:\d{1,2}|[A-Za-z]{3,9})|[A-Za-z]{3,9}\.?\s*[/.\-\s,]*\d{2,4})/;
 
 function classifyWindow(
   text: string,
   start: number,
   end: number,
-  prevDateEnd: number
+  prevDateEnd: number,
+  nextDateStart: number
 ): { kind: DateCandidateKind; labelPrefix?: string; isDualMfgExp?: boolean; dualPairKinds?: [DateCandidateKind, DateCandidateKind] } {
   const windowStart = Math.max(prevDateEnd, start - 65);
   let slice = text.slice(windowStart, start);
@@ -124,10 +137,14 @@ function classifyWindow(
   }
   const lastNewline = slice.lastIndexOf('\n');
   const sameLineSlice = lastNewline >= 0 ? slice.slice(lastNewline + 1) : slice;
-  // Prefer same-line context if it has a keyword; otherwise also check immediate previous header line
-  const candidatesSlice = EXPIRY_CONTEXT_RE.test(sameLineSlice) || MFG_PACKED_CONTEXT_RE.test(sameLineSlice) || /\b(?:batch|lot)\b/i.test(sameLineSlice)
-    ? sameLineSlice
-    : slice;
+  // Prefer same-line context whenever it contains a date OR non-date header (so B.No./Plot/Address
+  // never inherits MFG DATE / EXP DATE from the line above).
+  const candidatesSlice =
+    EXPIRY_CONTEXT_RE.test(sameLineSlice) ||
+    MFG_PACKED_CONTEXT_RE.test(sameLineSlice) ||
+    NON_DATE_CONTEXT_RE.test(sameLineSlice)
+      ? sameLineSlice
+      : slice;
 
   const hits: Array<{ kind: Exclude<DateCandidateKind, 'unlabelled'>; label: string; index: number; end: number }> = [];
   for (const { kind, re } of CONTEXT_PATTERNS) {
@@ -164,14 +181,22 @@ function classifyWindow(
     return { kind: closest.kind, labelPrefix: closest.label };
   }
 
-  // Check short trailing label on same line, e.g. "11/2027 (EXP)" or "11/2025 MFG"
-  const trailing = text.slice(end, Math.min(text.length, end + 18)).split('\n')[0];
+  // Check short trailing label on same line, e.g. "11/2027 (EXP)" or "11/2025 MFG",
+  // while rejecting labels that introduce the NEXT date (e.g. "15/11/2025   EXP: 14/11/2027").
+  const trailing = text.slice(end, Math.min(text.length, end + 32)).split('\n')[0];
   for (const { kind, re } of CONTEXT_PATTERNS) {
     re.lastIndex = 0;
     const m = re.exec(trailing);
-    if (m && /^[\s(:;-]*$/.test(trailing.slice(0, m.index))) {
-      return { kind, labelPrefix: m[0].trim() };
+    if (!m || m.index > 18) continue;
+    if (!/^[\s(:;-]*$/.test(trailing.slice(0, m.index))) continue;
+    const absLabelEnd = end + m.index + m[0].length;
+    if (nextDateStart >= absLabelEnd && nextDateStart <= absLabelEnd + 16) {
+      const gapToNext = text.slice(absLabelEnd, nextDateStart);
+      if (/^[\s:.,=/-]*$/.test(gapToNext)) continue;
     }
+    const afterLabel = trailing.slice(m.index + m[0].length);
+    if (TRAILING_FOLLOWED_BY_DATE_RE.test(afterLabel)) continue;
+    return { kind, labelPrefix: m[0].trim() };
   }
 
   return { kind: 'unlabelled' };
@@ -207,9 +232,9 @@ export function extractDateCandidates(rawText: string): DateCandidate[] {
     }
   }
 
-  // 2a. Day Month Year (e.g. 14 Nov 2026, 15.AUG.2027, 14-May-26)
+  // 2a. Day Month Year (e.g. 14 Nov 2026, 15.AUG.2027, 14-May-26, 14 N0V 2026)
   {
-    const re = /\b(\d{1,2})\s*[.,/\-\s]\s*([A-Za-z]{3,9})\.?,?\s*[.,/\-\s]?\s*(20\d{2}|\d{2})\b/g;
+    const re = /\b(\d{1,2})\s*[.,/\-\s]\s*([A-Za-z0158|]{3,9})\.?,?\s*[.,/\-\s]?\s*(20\d{2}|\d{2})\b/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(text)) !== null) {
       const start = m.index;
@@ -313,9 +338,9 @@ export function extractDateCandidates(rawText: string): DateCandidate[] {
     }
   }
 
-  // 4. Month + Year (named month, e.g. "November 2027", "NOV 2027", "NOV/27")
+  // 4. Month + Year (named month, e.g. "November 2027", "NOV 2027", "NOV/27", "N0V 2026")
   {
-    const re = /\b([A-Za-z]{3,9})\.?(?:\s*[:,/.-]\s*|\s+)(20\d{2}|'\d{2}|\d{2})(?![\d?*xX_])\b(?!\s*(?:g|kg|ml|mg|kcal|%|months?|days?|years?)\b)/gi;
+    const re = /\b([A-Za-z0158|]{3,9})\.?(?:\s*[:,/.-]\s*|\s+)(20\d{2}|'\d{2}|\d{2})(?![\d?*xX_])\b(?!\s*(?:g|kg|ml|mg|kcal|%|months?|days?|years?)\b)/gi;
     let m: RegExpExecArray | null;
     while ((m = re.exec(text)) !== null) {
       const start = m.index;
@@ -361,11 +386,31 @@ export function extractDateCandidates(rawText: string): DateCandidate[] {
       const hasFourDigitYear = m[2].length === 4;
       const yy = Number(m[2]);
       const year = toTwoDigitYear(yy);
+      const nearby = text.slice(Math.max(0, start - 65), start);
+      const sameLineBefore = nearby.split('\n').pop() ?? '';
+      const trailingShort = text.slice(end, Math.min(text.length, end + 16)).split('\n')[0];
+      const hasDateCtx =
+        EXPIRY_CONTEXT_RE.test(nearby) ||
+        MFG_PACKED_CONTEXT_RE.test(nearby) ||
+        EXPIRY_CONTEXT_RE.test(trailingShort) ||
+        MFG_PACKED_CONTEXT_RE.test(trailingShort);
+      const isExplicitBatchLine =
+        /\b(?:batch(?:\s*(?:no|number|code|#))?|b\.?\s*no\.?|lot(?:\s*(?:no|number|code|#))?|l\.?\s*no\.?)\b/i.test(
+          sameLineBefore
+        );
+      const hasNonDateSameLine =
+        NON_DATE_CONTEXT_RE.test(sameLineBefore) &&
+        !EXPIRY_CONTEXT_RE.test(sameLineBefore) &&
+        !MFG_PACKED_CONTEXT_RE.test(sameLineBefore);
+      if (hasNonDateSameLine && !(isExplicitBatchLine && hasFourDigitYear)) continue;
       if (!hasFourDigitYear) {
-        const nearby = text.slice(Math.max(0, start - 40), start);
-        if (yy < 20 || yy > 45 || (!EXPIRY_CONTEXT_RE.test(nearby) && !MFG_PACKED_CONTEXT_RE.test(nearby))) {
+        if (yy < 20 || yy > 45 || !hasDateCtx) {
           continue;
         }
+      } else if (!hasDateCtx && !isExplicitBatchLine) {
+        // Require reliable date context (or explicit batch tracking) even for 4-digit MM/YYYY
+        // so address/plot/ref/company tokens like "Plot 12/2022" or "Ref 04/2023" are never harvested.
+        continue;
       }
       const after = text.slice(end, Math.min(text.length, end + 8));
       if (/^\s*(?:g|kg|ml|mg|kcal|%)\b/i.test(after)) continue;
@@ -423,6 +468,9 @@ export function extractDateCandidates(rawText: string): DateCandidate[] {
       const year = Number(m[3]);
       let day: number;
       let month: number;
+      let ambiguousOrder = false;
+      let altMonth: number | undefined;
+      let altDay: number | undefined;
       if (a > 12 && b >= 1 && b <= 12) {
         day = a;
         month = b;
@@ -432,6 +480,11 @@ export function extractDateCandidates(rawText: string): DateCandidate[] {
       } else if (a >= 1 && a <= 12 && b >= 1 && b <= 12) {
         day = a;
         month = b;
+        if (a !== b && isValidYmd(year, a, b)) {
+          ambiguousOrder = true;
+          altMonth = a;
+          altDay = b;
+        }
       } else {
         continue;
       }
@@ -446,6 +499,9 @@ export function extractDateCandidates(rawText: string): DateCandidate[] {
         iso: `${year}-${pad2(month)}-${pad2(day)}`,
         start,
         end,
+        ambiguousOrder,
+        altMonth,
+        altDay,
       });
     }
   }
@@ -481,7 +537,8 @@ export function extractDateCandidates(rawText: string): DateCandidate[] {
   for (let i = 0; i < rawMatches.length; i++) {
     const cur = rawMatches[i];
     const prevEnd = i > 0 ? rawMatches[i - 1].end : 0;
-    const { kind, labelPrefix, isDualMfgExp, dualPairKinds } = classifyWindow(text, cur.start, cur.end, prevEnd);
+    const nextStart = i + 1 < rawMatches.length ? rawMatches[i + 1].start : text.length + 100;
+    const { kind, labelPrefix, isDualMfgExp, dualPairKinds } = classifyWindow(text, cur.start, cur.end, prevEnd, nextStart);
     const displayRaw =
       labelPrefix && (kind === 'use_by' || kind === 'expiry' || kind === 'best_before' || kind === 'mfg' || kind === 'packed')
         ? `${labelPrefix} ${cur.raw}`
@@ -752,27 +809,83 @@ export function parseExpiry(rawText: string, now: Date = new Date()): ExtractedL
   return resolveExpiryFromCandidates(candidates, rawText, now);
 }
 
+function parseIsoParts(iso: string): { year: number; month: number; day?: number; precision: 'day' | 'month' } | null {
+  const dayMatch = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (dayMatch) {
+    const year = Number(dayMatch[1]);
+    const month = Number(dayMatch[2]);
+    const day = Number(dayMatch[3]);
+    return isValidYmd(year, month, day) ? { year, month, day, precision: 'day' } : null;
+  }
+  const monthMatch = iso.match(/^(\d{4})-(\d{2})$/);
+  if (monthMatch) {
+    const year = Number(monthMatch[1]);
+    const month = Number(monthMatch[2]);
+    if (year >= 2000 && year <= 2099 && month >= 1 && month <= 12) {
+      return { year, month, precision: 'month' };
+    }
+  }
+  return null;
+}
+
+export function areExpiryIsosCompatible(aIso?: string, bIso?: string): boolean {
+  if (!aIso || !bIso) return true;
+  const a = parseIsoParts(aIso);
+  const b = parseIsoParts(bIso);
+  if (!a || !b) return aIso === bIso;
+  if (a.year !== b.year || a.month !== b.month) return false;
+  if (a.precision === 'day' && b.precision === 'day') return a.day === b.day;
+  return true;
+}
+
+function findLaterMfgConflict(
+  expEffIso: string,
+  rawCandidates: DateCandidate[],
+  mfgOpt?: { iso?: string; text?: string },
+  now: Date = new Date()
+): string | null {
+  for (const m of rawCandidates) {
+    if (m.kind !== 'mfg' && m.kind !== 'packed') continue;
+    const mEff = compareCandidateVsNow(m.year, m.month, m.day, m.precision, now);
+    if (mEff.effectiveIso > expEffIso) return m.raw;
+  }
+  if (mfgOpt?.iso) {
+    const parsedMfg = parseIsoParts(mfgOpt.iso);
+    if (parsedMfg) {
+      const mEff = compareCandidateVsNow(parsedMfg.year, parsedMfg.month, parsedMfg.day, parsedMfg.precision, now);
+      if (mEff.effectiveIso > expEffIso) return mfgOpt.text || mfgOpt.iso;
+    }
+  }
+  return null;
+}
+
 export function resolveVisionExpiry(
   opts: {
     expiryText: string | null;
     expiryIso: string | null;
     rawText: string;
+    manufacturingDate?: { iso?: string; text?: string };
   },
   now: Date = new Date()
 ): ExtractedLabel['expiry'] {
   const rawCandidates = opts.rawText ? extractDateCandidates(opts.rawText) : [];
   const textResult = opts.rawText ? resolveExpiryFromCandidates(rawCandidates, opts.rawText, now) : { status: 'unknown' as const };
+  const summaryCandidates = rawCandidates.length > 0 ? toSummaryCandidates(rawCandidates) : undefined;
 
   const visionText = opts.expiryText?.trim() ?? '';
   const visionIso = opts.expiryIso?.trim() ?? '';
 
-  // Reject if Gemini's expiryText explicitly carries an MFG / PKD / Batch prefix
-  if (visionText && /\b(?:mfg|mfd|pkd|packed|batch|lot)\b/i.test(visionText) && !EXPIRY_CONTEXT_RE.test(visionText)) {
+  // Reject if Gemini's expiryText explicitly carries a non-expiry prefix (MFG/PKD/Batch/Lic/Address)
+  if (
+    visionText &&
+    (/(?<![A-Za-z])(?:mfg|mfd|pkd|packed|batch|lot)(?![A-Za-z])/i.test(visionText) ||
+      NON_DATE_CONTEXT_RE.test(visionText)) &&
+    !EXPIRY_CONTEXT_RE.test(visionText)
+  ) {
     return textResult;
   }
 
-  // If rawText explicitly detected a conflict or an explicit Use By/Expiry/Best Before candidate,
-  // cross-check against Gemini's expiryIso so a misclassified MFG date from Gemini never overrides it.
+  // If rawText explicitly detected a conflict, never let Gemini silently override it.
   if (textResult.labelType === 'conflict') {
     return textResult;
   }
@@ -787,18 +900,64 @@ export function resolveVisionExpiry(
       (c) => (c.kind === 'use_by' || c.kind === 'expiry' || c.kind === 'best_before') && c.iso.startsWith(visionMonthPrefix)
     );
 
-  if (matchesNonExpiryInRaw) {
+  const matchesExplicitMfgOpt =
+    Boolean(visionIso) &&
+    Boolean(opts.manufacturingDate?.iso) &&
+    areExpiryIsosCompatible(visionIso, opts.manufacturingDate?.iso) &&
+    !rawCandidates.some(
+      (c) => (c.kind === 'use_by' || c.kind === 'expiry' || c.kind === 'best_before') && areExpiryIsosCompatible(c.iso, visionIso)
+    );
+
+  if (matchesNonExpiryInRaw || matchesExplicitMfgOpt) {
     return textResult;
   }
 
-  // Prefer deterministic rawText explicit expiry when Gemini agrees or omitted it
+  // Cross-check deterministic rawText explicit expiry against Gemini's expiryIso.
+  // Never let Gemini silently override an explicit rawText expiry with a conflicting date.
   if (
     (textResult.labelType === 'use_by' || textResult.labelType === 'expiry' || textResult.labelType === 'best_before') &&
     textResult.status !== 'unknown'
   ) {
-    if (!visionIso || textResult.iso === visionIso || (textResult.precision === 'month' && visionIso.startsWith(textResult.iso ?? ''))) {
+    if (!visionIso || areExpiryIsosCompatible(textResult.iso, visionIso)) {
+      // Still verify against structured manufacturingDate if rawText lacked MFG
+      if (textResult.iso) {
+        const parsedChosen = parseIsoParts(textResult.iso);
+        if (parsedChosen) {
+          const eff = compareCandidateVsNow(parsedChosen.year, parsedChosen.month, parsedChosen.day, parsedChosen.precision, now);
+          const laterMfg = findLaterMfgConflict(eff.effectiveIso, [], opts.manufacturingDate, now);
+          if (laterMfg) {
+            return {
+              status: 'uncertain',
+              labelType: 'conflict',
+              iso: textResult.iso,
+              precision: textResult.precision,
+              text: textResult.text,
+              note:
+                'Detected expiry (' +
+                (textResult.text ?? textResult.iso) +
+                ') is earlier than the manufacturing/packed date (' +
+                laterMfg +
+                '). Verify the dates on the physical pack.',
+              candidates: summaryCandidates,
+            };
+          }
+        }
+      }
       return textResult;
     }
+
+    return {
+      status: 'uncertain',
+      labelType: 'conflict',
+      text: `${textResult.text ?? textResult.iso} vs ${visionText || visionIso}`,
+      note:
+        'Vision extraction (' +
+        (visionText || visionIso) +
+        ') disagreed with the expiry date printed in the label text (' +
+        (textResult.text ?? textResult.iso) +
+        '). Check the physical packaging.',
+      candidates: summaryCandidates,
+    };
   }
 
   // Parse vision.expiryText directly (handles "Use By November 2027" with month-only precision without day 01 fabrication!)
@@ -806,66 +965,97 @@ export function resolveVisionExpiry(
     const fromVisionTextCandidates = extractDateCandidates(visionText);
     if (fromVisionTextCandidates.length > 0) {
       const c = fromVisionTextCandidates[0];
-      // Check if visionText is month-year-only (even if Gemini emitted YYYY-MM-01)
-      if (c.precision === 'month') {
-        const evaluated = compareCandidateVsNow(c.year, c.month, undefined, 'month', now);
+      const resolvedKind: 'use_by' | 'expiry' | 'best_before' =
+        c.kind === 'use_by' || c.kind === 'expiry' || c.kind === 'best_before' ? c.kind : 'expiry';
+      const evaluated = compareCandidateVsNow(c.year, c.month, c.precision === 'month' ? undefined : c.day, c.precision, now);
+      const laterMfg = findLaterMfgConflict(evaluated.effectiveIso, rawCandidates, opts.manufacturingDate, now);
+      if (laterMfg) {
         return {
+          status: 'uncertain',
+          labelType: 'conflict',
           iso: c.iso,
-          status: evaluated.status,
+          precision: c.precision,
           text: visionText,
-          labelType: c.kind === 'use_by' || c.kind === 'expiry' || c.kind === 'best_before' ? c.kind : 'expiry',
-          precision: 'month',
-          note: `Month/year only printed (${formatMonthYear(c.year, c.month)}); treated as valid through the end of that month.`,
-          candidates: rawCandidates.length > 0 ? toSummaryCandidates(rawCandidates) : toSummaryCandidates(fromVisionTextCandidates),
+          note:
+            'Detected expiry (' +
+            visionText +
+            ') is earlier than the manufacturing/packed date (' +
+            laterMfg +
+            '). Verify the dates on the physical pack.',
+          candidates: summaryCandidates ?? toSummaryCandidates(fromVisionTextCandidates),
         };
       }
-      const evaluated = compareCandidateVsNow(c.year, c.month, c.day, c.precision, now);
+      if (c.ambiguousOrder && c.altMonth && c.altDay) {
+        const alt = compareCandidateVsNow(c.year, c.altMonth, c.altDay, 'day', now);
+        if (alt.status !== evaluated.status) {
+          return {
+            status: 'uncertain',
+            labelType: resolvedKind,
+            iso: c.iso,
+            precision: c.precision,
+            text: visionText,
+            note:
+              'Date "' +
+              c.raw +
+              '" is ambiguous (could be DD/MM or MM/DD with different expiry status). Check the packaging.',
+            candidates: summaryCandidates ?? toSummaryCandidates(fromVisionTextCandidates),
+          };
+        }
+      }
       return {
         iso: c.iso,
         status: evaluated.status,
         text: visionText,
-        labelType: c.kind === 'use_by' || c.kind === 'expiry' || c.kind === 'best_before' ? c.kind : 'expiry',
+        labelType: resolvedKind,
         precision: c.precision,
-        candidates: rawCandidates.length > 0 ? toSummaryCandidates(rawCandidates) : toSummaryCandidates(fromVisionTextCandidates),
+        note:
+          c.precision === 'month'
+            ? `Month/year only printed (${formatMonthYear(c.year, c.month)}); treated as valid through the end of that month.`
+            : undefined,
+        candidates: summaryCandidates ?? toSummaryCandidates(fromVisionTextCandidates),
       };
     }
   }
 
   // Fallback to structured vision.expiryIso (YYYY-MM-DD or YYYY-MM) when expiryText wasn't parseable
-  const isoDayMatch = visionIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-  if (isoDayMatch) {
-    const year = Number(isoDayMatch[1]);
-    const month = Number(isoDayMatch[2]);
-    const day = Number(isoDayMatch[3]);
-    if (isValidYmd(year, month, day)) {
-      const evaluated = compareCandidateVsNow(year, month, day, 'day', now);
+  const parsedIso = visionIso ? parseIsoParts(visionIso) : null;
+  if (parsedIso) {
+    const evaluated = compareCandidateVsNow(
+      parsedIso.year,
+      parsedIso.month,
+      parsedIso.precision === 'month' ? undefined : parsedIso.day,
+      parsedIso.precision,
+      now
+    );
+    const laterMfg = findLaterMfgConflict(evaluated.effectiveIso, rawCandidates, opts.manufacturingDate, now);
+    if (laterMfg) {
       return {
+        status: 'uncertain',
+        labelType: 'conflict',
         iso: visionIso,
-        status: evaluated.status,
-        text: visionText || visionIso,
-        labelType: 'expiry',
-        precision: 'day',
-        candidates: rawCandidates.length > 0 ? toSummaryCandidates(rawCandidates) : undefined,
+        precision: parsedIso.precision,
+        text: visionText || (parsedIso.precision === 'month' ? formatMonthYear(parsedIso.year, parsedIso.month) : visionIso),
+        note:
+          'Detected expiry (' +
+          (visionText || visionIso) +
+          ') is earlier than the manufacturing/packed date (' +
+          laterMfg +
+          '). Verify the dates on the physical pack.',
+        candidates: summaryCandidates,
       };
     }
-  }
-
-  const isoMonthMatch = visionIso.match(/^(\d{4})-(\d{2})$/);
-  if (isoMonthMatch) {
-    const year = Number(isoMonthMatch[1]);
-    const month = Number(isoMonthMatch[2]);
-    if (year >= 2000 && year <= 2099 && month >= 1 && month <= 12) {
-      const evaluated = compareCandidateVsNow(year, month, undefined, 'month', now);
-      return {
-        iso: visionIso,
-        status: evaluated.status,
-        text: visionText || formatMonthYear(year, month),
-        labelType: 'expiry',
-        precision: 'month',
-        note: `Month/year only printed (${formatMonthYear(year, month)}); treated as valid through the end of that month.`,
-        candidates: rawCandidates.length > 0 ? toSummaryCandidates(rawCandidates) : undefined,
-      };
-    }
+    return {
+      iso: visionIso,
+      status: evaluated.status,
+      text: visionText || (parsedIso.precision === 'month' ? formatMonthYear(parsedIso.year, parsedIso.month) : visionIso),
+      labelType: 'expiry',
+      precision: parsedIso.precision,
+      note:
+        parsedIso.precision === 'month'
+          ? `Month/year only printed (${formatMonthYear(parsedIso.year, parsedIso.month)}); treated as valid through the end of that month.`
+          : undefined,
+      candidates: summaryCandidates,
+    };
   }
 
   return textResult;
@@ -874,37 +1064,45 @@ export function resolveVisionExpiry(
 export function parseMrp(rawText: string): ExtractedLabel['mrp'] | undefined {
   if (!rawText) return undefined;
   const lines = rawText.split(/\r?\n/);
-  const mrpHeaderRe = /\b(?:m\.?\s*r\.?\s*p\.?|max(?:imum)?\.?\s*retail\s*price)\b/i;
+  const mrpHeaderRe = /(?<![A-Za-z])(?:m\.?\s*r\.?\s*p\.?(?=(?:$|[^A-Za-z]|rs\.?|re\.?|inr))|max(?:imum)?\.?\s*retail\s*price(?![A-Za-z]))/i;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const headerMatch = mrpHeaderRe.exec(line);
     if (!headerMatch) continue;
 
-    // Inspect from MRP header onward on this line (and short next line if wrapped)
+    // Inspect from MRP header onward on this line (and up to two short wrapped lines)
     const combinedTail = [
       line.slice(headerMatch.index + headerMatch[0].length),
       lines[i + 1] ?? '',
+      /\bincl\.?/i.test(lines[i + 1] ?? '') ? (lines[i + 2] ?? '') : '',
     ]
       .join(' ')
-      .slice(0, 72);
+      .slice(0, 110);
 
     // Strip optional "(Incl. of all taxes)" notice between MRP label and amount
-    const cleanedTail = combinedTail.replace(/\(\s*incl\.?[^)]*\)/gi, ' ');
+    const cleanedTail = combinedTail
+      .replace(/\(\s*incl\.?[^)]*\)/gi, ' ')
+      .replace(/\bincl\.?\s+(?:of\s+)?all\s+taxes\b/gi, ' ');
 
+    const numToken = '(\\d{1,3}(?:,\\d{3})+(?:\\.\\d{1,2})?|\\d{1,5}(?:[.,]\\d{1,2})?)';
     const explicitCurrencyMatch = cleanedTail.match(
-      /(?:₹|rs\.?|inr|\?(?=\s*\d)|[f]\s*(?=\d))\s*[:.-]?\s*(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:\/-)?(?!\s*[/.-]\s*\d)/i
+      new RegExp(`(?:₹|rs\\.?|re\\.?|inr|\\?(?=\\s*\\d)|[f]\\s*(?=\\d))\\s*[:.-]?\\s*${numToken}\\s*(?:\\/-)?(?!\\s*[/.-]\\s*\\d)`, 'i')
     );
     const fallbackNumMatch = explicitCurrencyMatch
       ? null
       : cleanedTail.match(
-          /^\s*[:=.-]*\s*(\d{1,5}(?:\.\d{1,2})?)\s*(?:\/-)?(?!\s*[/.-]\s*\d)(?!\s*(?:g|kg|ml|mg|l|kcal|%|months?|days?|years?)\b)/i
+          new RegExp(`^\\s*[:=.-]*\\s*${numToken}\\s*(?:\\/-)?(?!\\s*[/.-]\\s*\\d)(?!\\s*(?:g|kg|ml|mg|l|kcal|%|months?|days?|years?)\\b)`, 'i')
         );
 
     const match = explicitCurrencyMatch ?? fallbackNumMatch;
     if (!match) continue;
 
-    const numericRaw = match[1].replace(/,/g, '.');
+    // Preserve Indian comma-grouped thousands (e.g. 1,250 or 1,250.00) while accepting decimal commas (e.g. 45,50)
+    const rawNum = match[1];
+    const numericRaw = /^\d{1,3}(?:,\d{3})+(?:\.\d{1,2})?$/.test(rawNum)
+      ? rawNum.replace(/,/g, '')
+      : rawNum.replace(',', '.');
     const amount = Number(numericRaw);
     if (!Number.isFinite(amount) || amount <= 0 || amount > 50000) continue;
 
@@ -931,10 +1129,14 @@ export function parseMrp(rawText: string): ExtractedLabel['mrp'] | undefined {
 
 export function parseShelfLife(rawText: string): string | undefined {
   if (!rawText) return undefined;
+  const qty = '(?:\\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten|twelve|eighteen|twenty[\\s-]?four)(?:\\s*\\(\\s*\\d{1,3}\\s*\\))?';
+  const unit = '(?:days?|weeks?|months?|mos?\\.?|mths?\\.?|years?|yrs?\\.?)';
+  const originSuffix = '(?:\\s+(?:(?:from|of|after)\\s+(?:the\\s+)?(?:date\\s+of\\s+)?(?:mfg\\.?|mfd\\.?|manufacturing|manufacture|pkd\\.?|pkg\\.?|pckd\\.?|packing|packaging|opening)|once\\s+opened))?';
+  const compactOrigin = '\\s+(?:from|of|after)\\s+(?:the\\s+)?(?:date\\s+of\\s+)?(?:mfg\\.?|mfd\\.?|manufacturing|manufacture|pkd\\.?|pkg\\.?|pckd\\.?|packing|packaging)';
   const patterns = [
-    /\b(?:best\s*before(?:\s*end)?|b\.?\s*[/]?\s*b\.?)\s*(?:within\s+)?(\d{1,3}|six|nine|twelve|eighteen|twenty[\s-]?four)\s+(days?|weeks?|months?|years?)(?:\s+from\s+(?:the\s+)?(?:date\s+of\s+)?(?:mfg\.?|manufacturing|manufacture|pkd\.?|pkg\.?|packing|packaging))?/i,
-    /\bshelf\s*life\s*[:.-]?\s*(\d{1,3}|six|nine|twelve|eighteen|twenty[\s-]?four)\s+(days?|weeks?|months?|years?)(?:\s+from\s+(?:the\s+)?(?:date\s+of\s+)?(?:mfg\.?|manufacturing|manufacture|pkd\.?|pkg\.?|packing|packaging))?/i,
-    /\b(?:use|consume)\s+within\s+(\d{1,3}|six|nine|twelve|eighteen|twenty[\s-]?four)\s+(days?|weeks?|months?|years?)(?:\s+from\s+(?:the\s+)?(?:date\s+of\s+)?(?:mfg\.?|manufacturing|manufacture|pkd\.?|pkg\.?|packing|packaging|opening))?/i,
+    new RegExp(`\\b(?:best\\s*before(?:\\s*end)?|b\\.?\\s*[/]?\\s*b\\.?|shelf\\s*life|validity|valid\\s+for)\\s*[:.-]?\\s*(?:within\\s+)?${qty}\\s+${unit}${originSuffix}`, 'i'),
+    new RegExp(`\\b(?:best\\s*before(?:\\s*end)?|b\\.?\\s*[/]?\\s*b\\.?|shelf\\s*life)\\s*[:.-]?\\s*\\d{1,2}\\s*m\\b${compactOrigin}`, 'i'),
+    new RegExp(`\\b(?:use|consume)\\s+within\\s+${qty}\\s+${unit}${originSuffix}`, 'i'),
   ];
 
   for (const re of patterns) {
@@ -962,3 +1164,144 @@ export function extractManufacturingDate(
   };
 }
 
+export function extractManufacturingDateFromText(
+  rawText: string
+): ExtractedLabel['manufacturingDate'] | undefined {
+  if (!rawText) return undefined;
+  const candidates = extractDateCandidates(rawText);
+  return extractManufacturingDate(toSummaryCandidates(candidates));
+}
+
+export function resolveVisionManufacturingDate(opts: {
+  mfgText: string | null | undefined;
+  mfgIso: string | null | undefined;
+  mfgKind: 'mfg' | 'packed' | null | undefined;
+  rawText: string;
+}): ExtractedLabel['manufacturingDate'] | undefined {
+  const rawCandidates = opts.rawText ? extractDateCandidates(opts.rawText) : [];
+  const textMfg = extractManufacturingDate(toSummaryCandidates(rawCandidates));
+  const visionText = opts.mfgText?.trim() ?? '';
+  const visionIsoRaw = opts.mfgIso?.trim() ?? '';
+  const visionIso = /^\d{4}-\d{2}(?:-\d{2})?$/.test(visionIsoRaw) ? visionIsoRaw : undefined;
+  const kind: 'mfg' | 'packed' = opts.mfgKind === 'packed' ? 'packed' : textMfg?.kind ?? 'mfg';
+
+  // Reject if Gemini's manufacturingDateText clearly came from a non-date/batch/address/company phrase
+  // without an explicit MFG/PKD date label.
+  if (visionText && NON_DATE_CONTEXT_RE.test(visionText) && !MFG_PACKED_CONTEXT_RE.test(visionText)) {
+    return textMfg;
+  }
+
+  // Reject if Gemini's manufacturingDateIso matches a non-date/batch candidate in rawText
+  // and does NOT match any explicit mfg/packed candidate.
+  if (
+    visionIso &&
+    rawCandidates.some((c) => c.kind === 'batch' && areExpiryIsosCompatible(c.iso, visionIso)) &&
+    !rawCandidates.some((c) => (c.kind === 'mfg' || c.kind === 'packed') && areExpiryIsosCompatible(c.iso, visionIso))
+  ) {
+    return textMfg;
+  }
+
+  // If rawText contains an explicit MFG/PKD date and Gemini disagrees, mark uncertain (never guess!)
+  if (textMfg?.iso && visionIso && !areExpiryIsosCompatible(textMfg.iso, visionIso)) {
+    return {
+      text: `${textMfg.text} vs ${visionText || visionIso}`,
+      kind,
+      status: 'uncertain',
+      note:
+        'Vision manufacturing date (' +
+        (visionText || visionIso) +
+        ') disagreed with the date printed in the label text (' +
+        textMfg.text +
+        '). Check the physical packaging.',
+    };
+  }
+
+  if (textMfg?.iso && (!visionIso || areExpiryIsosCompatible(textMfg.iso, visionIso))) {
+    return { ...textMfg, status: 'detected' };
+  }
+
+  if (visionText || visionIso) {
+    return {
+      text: visionText || visionIso!,
+      ...(visionIso
+        ? {
+            iso: visionIso,
+            precision: (visionIso.length === 10 ? 'day' : 'month') as 'day' | 'month',
+          }
+        : {}),
+      kind,
+      status: 'detected',
+    };
+  }
+
+  return textMfg;
+}
+
+export function calculateShelfLifeFromDates(
+  mfg: ExtractedLabel['manufacturingDate'] | undefined,
+  expiry: ExtractedLabel['expiry'] | undefined
+): { text: string; months?: number; days?: number; basis: string } | undefined {
+  if (!mfg?.iso || !expiry?.iso) return undefined;
+  if (expiry.status !== 'ok' && expiry.status !== 'soon' && expiry.status !== 'expired') {
+    return undefined;
+  }
+  if (
+    expiry.labelType !== 'use_by' &&
+    expiry.labelType !== 'expiry' &&
+    expiry.labelType !== 'best_before'
+  ) {
+    return undefined;
+  }
+
+  const parseIso = (iso: string): { year: number; month: number; day?: number } | null => {
+    const dayMatch = iso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    if (dayMatch) {
+      const year = Number(dayMatch[1]);
+      const month = Number(dayMatch[2]);
+      const day = Number(dayMatch[3]);
+      return isValidYmd(year, month, day) ? { year, month, day } : null;
+    }
+    const monthMatch = iso.match(/^(\d{4})-(\d{2})$/);
+    if (monthMatch) {
+      const year = Number(monthMatch[1]);
+      const month = Number(monthMatch[2]);
+      if (year >= 2000 && year <= 2099 && month >= 1 && month <= 12) {
+        return { year, month };
+      }
+    }
+    return null;
+  };
+
+  const m = parseIso(mfg.iso);
+  const e = parseIso(expiry.iso);
+  if (!m || !e) return undefined;
+
+  if (m.day !== undefined && e.day !== undefined) {
+    const mTime = Date.UTC(m.year, m.month - 1, m.day);
+    const eTime = Date.UTC(e.year, e.month - 1, e.day);
+    const diffDays = Math.round((eTime - mTime) / (1000 * 60 * 60 * 24));
+    if (diffDays <= 0 || diffDays > 365 * 20) return undefined;
+    if (diffDays >= 45) {
+      const months = Math.max(1, Math.round(diffDays / 30.4375));
+      return {
+        text: `~${months} ${months === 1 ? 'month' : 'months'}`,
+        months,
+        days: diffDays,
+        basis: 'mfg_exp',
+      };
+    }
+    return {
+      text: `~${diffDays} ${diffDays === 1 ? 'day' : 'days'}`,
+      days: diffDays,
+      basis: 'mfg_exp',
+    };
+  }
+
+  const diffMonths = (e.year - m.year) * 12 + (e.month - m.month);
+  if (diffMonths <= 0 || diffMonths > 12 * 20) return undefined;
+  return {
+    text: `~${diffMonths} ${diffMonths === 1 ? 'month' : 'months'}`,
+    months: diffMonths,
+    basis: 'mfg_exp',
+  };
+}

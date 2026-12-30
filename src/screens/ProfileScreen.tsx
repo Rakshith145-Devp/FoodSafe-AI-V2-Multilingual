@@ -6,6 +6,7 @@ import {
   Globe,
   LogIn,
   LogOut,
+  Pencil,
   RefreshCw,
   UserRound,
 } from 'lucide-react';
@@ -34,6 +35,7 @@ interface Props {
   onSyncNow: () => void;
   onOpenAuth: () => void;
   onSignOut: () => void;
+  onUpdateAccountName?: (name: string) => Promise<void>;
   onOpenAbout: () => void;
 }
 
@@ -53,15 +55,52 @@ export default function ProfileScreen({
   onSyncNow,
   onOpenAuth,
   onSignOut,
+  onUpdateAccountName,
   onOpenAbout,
 }: Props) {
   const { t } = useTranslation();
   const [draft, setDraft] = useState<Profile>(() => normalizeProfile(profile));
   const [saved, setSaved] = useState(false);
+  const [editingAccountName, setEditingAccountName] = useState(false);
+  const [accountNameDraft, setAccountNameDraft] = useState('');
+  const [savingAccountName, setSavingAccountName] = useState(false);
+  const [accountNameError, setAccountNameError] = useState<string | null>(null);
 
   useEffect(() => {
     setDraft(normalizeProfile(profile));
   }, [profile]);
+
+  useEffect(() => {
+    if (!user) {
+      setEditingAccountName(false);
+      setAccountNameError(null);
+      setSavingAccountName(false);
+    }
+  }, [user]);
+
+  const handleSaveAccountName = async () => {
+    if (!onUpdateAccountName || savingAccountName) return;
+    const trimmed = accountNameDraft.trim();
+    if (trimmed.length < 2) {
+      setAccountNameError(t('auth.errors.auth_err_name'));
+      return;
+    }
+    if (trimmed.length > 120) {
+      setAccountNameError(t('auth.errors.auth_err_name_too_long'));
+      return;
+    }
+    setAccountNameError(null);
+    setSavingAccountName(true);
+    try {
+      await onUpdateAccountName(trimmed);
+      setEditingAccountName(false);
+    } catch (err) {
+      const code = err instanceof Error ? err.message : 'auth_err_generic';
+      setAccountNameError(t(`auth.errors.${code}`, { defaultValue: t('auth.errors.auth_err_generic') }));
+    } finally {
+      setSavingAccountName(false);
+    }
+  };
 
   const isLocalPaused = localOnlyMode || connectionMode === 'offline-local';
   const connectionLabel = localOnlyMode
@@ -99,8 +138,72 @@ export default function ProfileScreen({
             {user ? (
               <div className="space-y-4">
                 <div className="rounded-xl border border-[#C5DACA] bg-[#EEF5F0] p-4">
-                  <p className="text-sm font-bold text-[#1E4D3B]">{user.name}</p>
-                  <p className="mt-0.5 text-xs text-[#3B5E4C]">{user.email}</p>
+                  {editingAccountName ? (
+                    <div className="space-y-2.5">
+                      <label htmlFor="account-name-input" className="block text-xs font-semibold text-[#1E4D3B]">
+                        {t('auth.editNameLabel')}
+                      </label>
+                      <input
+                        id="account-name-input"
+                        type="text"
+                        maxLength={120}
+                        value={accountNameDraft}
+                        onChange={(e) => {
+                          setAccountNameDraft(e.target.value);
+                          setAccountNameError(null);
+                        }}
+                        disabled={savingAccountName}
+                        placeholder={t('auth.namePlaceholder')}
+                        className="min-h-[42px] w-full rounded-xl border border-[#C5DACA] bg-white px-3.5 py-2 text-sm text-[#1B2420] outline-none transition focus:border-[#1E4D3B] focus:ring-2 focus:ring-[#1E4D3B]/15 disabled:opacity-60"
+                      />
+                      {accountNameError && (
+                        <p className="text-xs font-medium text-[#8F201B]">{accountNameError}</p>
+                      )}
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void handleSaveAccountName()}
+                          disabled={savingAccountName}
+                          className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-[#1E4D3B] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#163A2C] disabled:opacity-60"
+                        >
+                          {savingAccountName && <RefreshCw className="h-3.5 w-3.5 animate-spin" />}
+                          <span>{savingAccountName ? t('auth.savingName') : t('auth.saveNameButton')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingAccountName(false);
+                            setAccountNameError(null);
+                          }}
+                          disabled={savingAccountName}
+                          className="inline-flex min-h-[38px] items-center justify-center rounded-lg border border-[#D4DDD6] bg-white px-3.5 py-1.5 text-xs font-semibold text-[#526058] transition hover:bg-[#F3F6F4] disabled:opacity-60"
+                        >
+                          {t('scan.cancel')}
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-bold text-[#1E4D3B]">{user.name}</p>
+                        <p className="mt-0.5 truncate text-xs text-[#3B5E4C]">{user.email}</p>
+                      </div>
+                      {onUpdateAccountName && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountNameDraft(user.name);
+                            setAccountNameError(null);
+                            setEditingAccountName(true);
+                          }}
+                          className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#C5DACA] bg-white px-3 py-1.5 text-xs font-semibold text-[#1E4D3B] transition hover:bg-[#F4F8F5]"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                          <span>{t('auth.editNameButton')}</span>
+                        </button>
+                      )}
+                    </div>
+                  )}
                 </div>
                 <button
                   type="button"

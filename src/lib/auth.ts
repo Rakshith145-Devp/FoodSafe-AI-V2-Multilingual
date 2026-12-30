@@ -340,13 +340,65 @@ function extractSupabaseErrorCode(err: unknown): string {
   return '';
 }
 
-export function mapSupabaseAuthError(err: unknown): Error {
+export const DEFAULT_LOCAL_EMAIL_COOLDOWN_SECONDS = 60;
+
+export class AuthMappedError extends Error {
+  status?: number;
+  supabaseCode?: string;
+  retryAfterSeconds?: number;
+
+  constructor(
+    code: string,
+    meta?: { status?: number; supabaseCode?: string; retryAfterSeconds?: number }
+  ) {
+    super(code);
+    this.name = 'AuthMappedError';
+    this.status = meta?.status;
+    this.supabaseCode = meta?.supabaseCode;
+    this.retryAfterSeconds = meta?.retryAfterSeconds;
+  }
+}
+
+function extractSupabaseErrorStatus(err: unknown): number | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const status = (err as { status?: unknown }).status;
+  return typeof status === 'number' && Number.isFinite(status) ? status : undefined;
+}
+
+export function parseRetryAfterSeconds(err: unknown, message = ''): number | undefined {
+  if (err && typeof err === 'object') {
+    const rec = err as { retry_after?: unknown; retryAfter?: unknown };
+    const candidate = rec.retry_after ?? rec.retryAfter;
+    if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate > 0) {
+      return Math.ceil(candidate);
+    }
+    if (typeof candidate === 'string' && /^\d+$/.test(candidate.trim())) {
+      const parsed = Number(candidate.trim());
+      if (parsed > 0) return parsed;
+    }
+  }
+  const match = message.match(/after\s+(\d+)\s*seconds?/i);
+  if (match) {
+    const parsed = Number(match[1]);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  return undefined;
+}
+
+export function mapSupabaseAuthError(err: unknown): AuthMappedError {
   const code = extractSupabaseErrorCode(err);
+  const status = extractSupabaseErrorStatus(err);
   const msg =
     err && typeof err === 'object' && 'message' in err && typeof (err as { message?: unknown }).message === 'string'
       ? (err as { message: string }).message
       : '';
   const lower = msg.toLowerCase();
+  const retryAfterSeconds = parseRetryAfterSeconds(err, msg);
+  const meta = {
+    ...(status !== undefined ? { status } : {}),
+    ...(code ? { supabaseCode: code } : {}),
+    ...(retryAfterSeconds !== undefined ? { retryAfterSeconds } : {}),
+  };
 
   if (
     code === 'email_not_confirmed' ||
@@ -355,7 +407,7 @@ export function mapSupabaseAuthError(err: unknown): Error {
     lower.includes('email_not_confirmed') ||
     lower.includes('confirm your email')
   ) {
-    return new Error('auth_err_email_unconfirmed');
+    return new AuthMappedError('auth_err_email_unconfirmed', meta);
   }
   if (
     code === 'otp_expired' ||
@@ -365,7 +417,7 @@ export function mapSupabaseAuthError(err: unknown): Error {
     lower.includes('otp_expired') ||
     lower.includes('email link is invalid or has expired')
   ) {
-    return new Error('auth_err_confirmation_link_invalid');
+    return new AuthMappedError('auth_err_confirmation_link_invalid', meta);
   }
   if (
     code === 'user_already_exists' ||
@@ -373,34 +425,43 @@ export function mapSupabaseAuthError(err: unknown): Error {
     lower.includes('already registered') ||
     lower.includes('user already exists')
   ) {
-    return new Error('auth_err_exists');
+    return new AuthMappedError('auth_err_exists', meta);
   }
   if (
     code === 'invalid_credentials' ||
     lower.includes('invalid login credentials') ||
     lower.includes('invalid credentials')
   ) {
-    return new Error('auth_err_invalid_credentials');
+    return new AuthMappedError('auth_err_invalid_credentials', meta);
   }
   if (
     code === 'weak_password' ||
     (lower.includes('password') && (lower.includes('6') || lower.includes('weak') || lower.includes('short')))
   ) {
-    return new Error('auth_err_password');
+    return new AuthMappedError('auth_err_password', meta);
   }
   if (
     code === 'over_email_send_rate_limit' ||
-    code === 'over_request_rate_limit' ||
-    lower.includes('rate limit') ||
-    lower.includes('too many requests') ||
+    lower.includes('email rate limit') ||
     lower.includes('for security purposes, you can only request this after')
   ) {
-    return new Error('auth_err_rate_limit');
+    return new AuthMappedError('auth_err_email_rate_limit', meta);
+  }
+  if (
+    code === 'over_request_rate_limit' ||
+    status === 429 ||
+    lower.includes('rate limit') ||
+    lower.includes('too many requests')
+  ) {
+    return new AuthMappedError('auth_err_rate_limit', meta);
+  }
+  if (status === 403) {
+    return new AuthMappedError('auth_err_email_send_forbidden', meta);
   }
   if (lower.includes('network') || lower.includes('fetch') || lower.includes('failed to fetch')) {
-    return new Error('auth_err_offline');
+    return new AuthMappedError('auth_err_offline', meta);
   }
-  return new Error('auth_err_generic');
+  return new AuthMappedError('auth_err_generic', meta);
 }
 
 function mapSupabaseUser(u: {
@@ -589,7 +650,7 @@ export async function registerAccount(input: {
 
   const profileToSave: Profile = {
     ...(input.initialProfile ?? DEFAULT_PROFILE),
-    name: input.initialProfile?.name?.trim() ? input.initialProfile.name : name,
+    name,
   };
   saveAccountProfile(id, profileToSave);
   saveAccountHistory(id, (input.initialHistory ?? []).slice(0, HISTORY_LIMIT));
@@ -672,7 +733,7 @@ export async function registerWithSupabase(input: {
     return {
       user: localUser,
       needsEmailConfirmation: false,
-      profile: input.initialProfile ?? { ...DEFAULT_PROFILE, name },
+      profile: { ...(input.initialProfile ?? DEFAULT_PROFILE), name },
       history: (input.initialHistory ?? []).slice(0, HISTORY_LIMIT),
     };
   }
@@ -697,7 +758,7 @@ export async function registerWithSupabase(input: {
 
   const profileToSave: Profile = {
     ...(input.initialProfile ?? DEFAULT_PROFILE),
-    name: input.initialProfile?.name?.trim() ? input.initialProfile.name : name,
+    name,
   };
 
   if (!data.session) {
@@ -1069,6 +1130,100 @@ export async function updatePasswordForSession(newPassword: string): Promise<voi
   if (error) {
     throw mapSupabaseAuthError(error);
   }
+}
+
+export interface UpdateAccountNameResult {
+  user: AuthUser;
+  profile: Profile;
+  authMetadataSynced: boolean;
+  cloudProfileSynced: boolean;
+}
+
+export async function updateAccountDisplayName(input: {
+  user: AuthUser;
+  name: string;
+  currentProfile: Profile;
+  isOnline?: boolean;
+  clientOverride?: ReturnType<typeof getSupabaseClient>;
+  upsertProfileOverride?: (userId: string, profile: Profile) => Promise<boolean>;
+}): Promise<UpdateAccountNameResult> {
+  const trimmed = input.name.trim();
+  if (trimmed.length < 2) {
+    throw new AuthMappedError('auth_err_name');
+  }
+  if (trimmed.length > 120) {
+    throw new AuthMappedError('auth_err_name_too_long');
+  }
+
+  const isOnline = input.isOnline ?? (typeof navigator === 'undefined' ? true : navigator.onLine);
+  const client = input.clientOverride ?? getSupabaseClient();
+  const useCloud = Boolean(input.clientOverride || (client && isSupabaseConfigured()));
+  const upsertFn = input.upsertProfileOverride ?? upsertCloudProfile;
+
+  const updatedProfile: Profile = normalizeProfile({
+    ...input.currentProfile,
+    name: trimmed,
+  });
+  const updatedUser: AuthUser = {
+    ...input.user,
+    name: trimmed,
+  };
+
+  if (useCloud && client) {
+    if (!isOnline) {
+      throw new AuthMappedError('auth_err_offline');
+    }
+    const { data, error } = await client.auth.updateUser({
+      data: { full_name: trimmed },
+    });
+    if (error) {
+      throw mapSupabaseAuthError(error);
+    }
+
+    const syncedUser = data?.user
+      ? { ...mapSupabaseUser(data.user), name: trimmed }
+      : updatedUser;
+
+    const cloudProfileSynced = await upsertFn(syncedUser.id, updatedProfile);
+    setPendingProfileSync(syncedUser.id, !cloudProfileSynced);
+
+    await cacheSupabaseUserLocally(syncedUser);
+    saveAccountProfile(syncedUser.id, updatedProfile);
+
+    return {
+      user: syncedUser,
+      profile: updatedProfile,
+      authMetadataSynced: true,
+      cloudProfileSynced,
+    };
+  }
+
+  // Local-only fallback: preserve existing passwordHash / salt / hashAlg on stored account
+  const store = getVolatileStore();
+  if (hasIndexedDb() && store.accounts.length === 0) {
+    store.accounts = await idbGetAccounts();
+  }
+  const existingIdx = store.accounts.findIndex((a) => a.id === input.user.id);
+  if (existingIdx >= 0) {
+    const updatedRecord: StoredAccountRecord = {
+      ...store.accounts[existingIdx],
+      name: trimmed,
+    };
+    const nextAccounts = [...store.accounts];
+    nextAccounts[existingIdx] = updatedRecord;
+    store.accounts = nextAccounts;
+    if (hasIndexedDb()) {
+      await idbPutAccount(updatedRecord);
+    }
+  }
+  saveAccountProfile(input.user.id, updatedProfile);
+
+  return {
+    user: updatedUser,
+    profile: updatedProfile,
+    authMetadataSynced: false,
+    cloudProfileSynced: false,
+  };
 }
 
 export function loadAccountProfile(userId: string): Profile | null {

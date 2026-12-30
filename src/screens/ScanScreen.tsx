@@ -443,7 +443,12 @@ export default function ScanScreen({
         if (err instanceof VisionApiError && (err.status === 429 || err.status === 503 || err.code === 'GEMINI_NOT_CONFIGURED' || err.code === 'NETWORK_ERROR')) {
           onAiUnavailable(err.code);
         }
-        const reason = err instanceof Error ? err.message : 'Gemini Vision unavailable';
+        const reason =
+          err instanceof VisionApiError && err.code === 'PAYLOAD_TOO_LARGE'
+            ? t('scan.errors.payloadTooLarge')
+            : err instanceof Error
+              ? err.message
+              : 'Gemini Vision unavailable';
         await runTesseractBatch(srcs, thumbUrls, runId, controller.signal, reason, preloadedOff);
       }
     } catch (err) {

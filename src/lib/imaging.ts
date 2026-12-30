@@ -1,6 +1,12 @@
 const IMAGE_LOAD_TIMEOUT_MS = 20000;
 const DEFAULT_MAX_VISION_BASE64_SINGLE = 620000; // ~465 KB binary JPEG
 const DEFAULT_MAX_VISION_BASE64_MULTI = 420000; // ~315 KB binary JPEG
+// Vercel Functions enforce a 4.5 MB default request-body limit; target <= 4.0 MB JSON payload for safe headroom.
+export const VERCEL_SAFE_VISION_JSON_BYTES = 4_000_000;
+
+export function measureVisionPayloadBytes(images: Array<{ mimeType: string; data: string }>): number {
+  return JSON.stringify({ images }).length;
+}
 
 export function getVisionUploadBudget(photoCount: number): { maxDim: number; maxBase64Chars: number } {
   if (photoCount > 2) {
@@ -131,7 +137,7 @@ function encodeVisionCanvas(
     for (const q of qualitySteps) {
       const dataUrl = canvas.toDataURL('image/jpeg', q);
       const b64 = dataUrlToBase64(dataUrl);
-      if (b64.length <= maxBase64Chars || (pass === 1 && q === qualitySteps[qualitySteps.length - 1])) {
+      if (b64.length <= maxBase64Chars) {
         canvas.width = 0;
         canvas.height = 0;
         return { mimeType: 'image/jpeg', data: b64 };
@@ -143,9 +149,13 @@ function encodeVisionCanvas(
     dimLimit = Math.max(840, Math.round(dimLimit * 0.82));
   }
 
-  const fallbackDims = computeVisionTargetDimensions(img.naturalWidth, img.naturalHeight, 960);
+  // Final safety step for unusually dense/noisy photos so multi-photo requests stay under Vercel's 4.5 MB limit.
+  const fallbackDims = computeVisionTargetDimensions(img.naturalWidth, img.naturalHeight, Math.min(dimLimit, 960));
   const canvas = drawScaled(img, fallbackDims.width);
-  const b64 = dataUrlToBase64(canvas.toDataURL('image/jpeg', 0.68));
+  let b64 = dataUrlToBase64(canvas.toDataURL('image/jpeg', 0.68));
+  if (b64.length > maxBase64Chars) {
+    b64 = dataUrlToBase64(canvas.toDataURL('image/jpeg', 0.62));
+  }
   canvas.width = 0;
   canvas.height = 0;
   return { mimeType: 'image/jpeg', data: b64 };

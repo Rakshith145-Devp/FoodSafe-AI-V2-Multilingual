@@ -274,6 +274,26 @@ export function translateFinding(finding: Finding, t: TFunction): { title: strin
     };
   }
 
+  if (key === 'finding.custom_product_match') {
+    const sourceText = t(
+      p.source === 'product_category'
+        ? 'results.evidenceSources.product_category'
+        : 'results.evidenceSources.product_name'
+    );
+    return {
+      title: t('findings.custom_product_match_title', {
+        name: String(p.name ?? ''),
+        matchedText: String(p.matchedText ?? ''),
+      }),
+      detail: t('findings.custom_product_match_detail', {
+        name: String(p.name ?? ''),
+        match: String(p.match ?? ''),
+        matchedText: String(p.matchedText ?? ''),
+        source: sourceText,
+      }),
+    };
+  }
+
   const directMap: Record<string, [string, string]> = {
     'finding.diet_vegan': ['findings.diet_vegan_title', 'findings.diet_vegan_detail'],
     'finding.diet_lactose_free': ['findings.diet_lactose_free_title', 'findings.diet_lactose_free_detail'],

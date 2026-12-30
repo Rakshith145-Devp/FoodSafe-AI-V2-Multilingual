@@ -10,11 +10,15 @@ import {
   lookupIngredientReference,
 } from '@/data/ingredients';
 import {
+  areExpiryIsosCompatible,
+  calculateShelfLifeFromDates,
   extractManufacturingDate,
+  extractManufacturingDateFromText,
   parseExpiry,
   parseMrp,
   parseShelfLife,
   resolveVisionExpiry,
+  resolveVisionManufacturingDate,
 } from '@/lib/dates';
 import {
   TRANS_HYDROGENATED_FAT_TERMS,
@@ -22,6 +26,7 @@ import {
   getEffectiveDiets,
   getEffectiveHealthConditions,
   inferCustomEntryRules,
+  singularizeFoodWord,
 } from '@/lib/profileBuilder';
 import type {
   Additive,
@@ -37,6 +42,8 @@ import type {
   NutritionalBenefitItem,
   NutritionalBenefitsReport,
   NutritionalBenefitTier,
+  NutritionTableRow,
+  NutritionValuesSnapshot,
   Profile,
   ScanResult,
   Verdict,
@@ -179,13 +186,49 @@ function extractIngredients(rawText: string): string[] {
     .slice(0, 45);
 }
 
+function extractCanonicalAdditiveNumber(raw?: string): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  const prefixed = trimmed.match(/\b(?:e|ins)\s*-?\s*(\d{3}[a-d]?)\b/i);
+  if (prefixed) return prefixed[1].toLowerCase();
+  const bare = trimmed.match(/^(\d{3}[a-d]?)$/i);
+  if (bare) return bare[1].toLowerCase();
+  return null;
+}
+
+function canonicalAdditiveKey(a: { code?: string; ins?: string; name?: string }): string {
+  const num =
+    extractCanonicalAdditiveNumber(a.ins) ??
+    extractCanonicalAdditiveNumber(a.code) ??
+    extractCanonicalAdditiveNumber(a.name);
+  if (num) return `code:${num}`;
+  const dict =
+    (a.code ? lookupAdditiveByCode(a.code) : null) ??
+    (a.name ? lookupAdditiveByCode(a.name) : null);
+  if (dict?.ins) return `code:${dict.ins.toLowerCase()}`;
+  return `name:${(a.name || a.code || '').replace(/\s+/g, ' ').trim().toLowerCase()}`;
+}
+
+export function dedupeAdditives(additives: Additive[]): Additive[] {
+  const seen = new Set<string>();
+  const out: Additive[] = [];
+  for (const item of additives) {
+    const key = canonicalAdditiveKey(item);
+    if (!key || key === 'name:' || seen.has(key)) continue;
+    seen.add(key);
+    out.push(item);
+  }
+  return out;
+}
+
 function extractAdditives(rawText: string): Additive[] {
   const text = repairDigitTokens(rawText);
   const out: Additive[] = [];
   const seen = new Set<string>();
   for (const meta of ADDITIVE_META) {
     if (meta.match.test(text)) {
-      out.push({
+      const candidate: Additive = {
         code: meta.code,
         ins: meta.ins,
         commonName: meta.commonName,
@@ -195,16 +238,24 @@ function extractAdditives(rawText: string): Additive[] {
         note: meta.note,
         concern: meta.concern,
         relatedAllergen: meta.relatedAllergen,
-      });
-      seen.add(meta.code.toLowerCase());
-      seen.add(meta.name.toLowerCase());
+      };
+      const key = canonicalAdditiveKey(candidate);
+      if (!seen.has(key)) {
+        out.push(candidate);
+        seen.add(key);
+      }
     }
   }
-  const generic = text.match(/\b(?:e|ins)\s*-?\s*(\d{3}[a-d]?)\b/gi) ?? [];
+  const generic = text.match(/\b(?:e|ins)\s*-?\s*(\d{3}(?:\s*[a-d])?)\b/gi) ?? [];
   for (const g of generic) {
-    const rawNum = g.replace(/^.*?(e|ins)\s*-?\s*/i, '').toUpperCase();
+    const rawNum = g.replace(/^.*?(?:e|ins)\s*-?\s*/i, '').replace(/\s+/g, '').toUpperCase();
+    const normNum = rawNum.toLowerCase();
     const code = 'E' + rawNum;
-    if (!seen.has(code.toLowerCase()) && ![...seen].some((s) => s.includes(code.toLowerCase()))) {
+    const key = `code:${normNum}`;
+    const hasSpecificVariant =
+      /^\d{3}$/.test(normNum) &&
+      [...seen].some((k) => k.startsWith(`code:${normNum}`) && k.length > key.length);
+    if (!seen.has(key) && !hasSpecificVariant) {
       const dictEntry = lookupAdditiveByCode(code);
       if (dictEntry) {
         out.push({
@@ -222,20 +273,602 @@ function extractAdditives(rawText: string): Additive[] {
         out.push({
           code,
           ins: rawNum,
-          name: `${code} (INS ${rawNum})`,
+          name: code,
           note: 'E-number / INS additive (not in reference list)',
           concern: false,
         });
       }
-      seen.add(code.toLowerCase());
+      seen.add(key);
     }
   }
-  return out.slice(0, 14);
+  return dedupeAdditives(out).slice(0, 14);
+}
+
+const SALT_TO_SODIUM_MG = 393.4;
+
+function parseNutrientNumber(raw: string): number {
+  return parseFloat(raw.replace(/,/g, ''));
+}
+
+function isolateNutritionText(rawText: string): string {
+  const headerRe = /\b(?:nutritional?\s+(?:information|facts|value|panel)|nutrition\s+(?:facts|information|table|panel)|approximate\s+composition)\b/i;
+  const headerMatch = headerRe.exec(rawText);
+  if (headerMatch) {
+    const afterHeader = rawText.slice(headerMatch.index);
+    // Stop at a subsequent clearly non-nutrition section header (skip first 24 chars of header itself)
+    const rest = afterHeader.slice(24);
+    const stopRe = /\n\s*(?:ingredients?|allergen\s*(?:info|information|advice|declaration)|storage\s*(?:instructions?|conditions?)?|directions?\s+for\s+use|manufactured\s+by|packed\s+by|marketed\s+by)\s*[:.-]/i;
+    const stopMatch = stopRe.exec(rest);
+    return stopMatch ? afterHeader.slice(0, 24 + stopMatch.index) : afterHeader;
+  }
+
+  // No explicit Nutrition Facts header: strip explicit ingredient/allergen declaration lines
+  // so ingredient-list "Salt 2 g" or "sugar 10%" is never mistaken for a nutrition row.
+  const lines = rawText.split(/\r?\n/);
+  const filtered: string[] = [];
+  let inIngredientBlock = false;
+  for (const line of lines) {
+    const trimmed = line.trim();
+    if (/^(?:ingredients?|allergen\s*(?:info|information|advice|declaration)?|contains?|may\s+contain)\s*[:.-]/i.test(trimmed)) {
+      inIngredientBlock = true;
+      continue;
+    }
+    if (inIngredientBlock) {
+      if (!trimmed || /\b(?:per\s*100|energy|calories|protein|carbohydrate|sugars?|sodium|cholesterol|saturated|trans[-\s]?fat|dietary\s+fib(?:re|er)|nutrition|serving\s*size|mfg|mfd|pkd|exp|best\s*before|use\s*by|mrp)\b/i.test(trimmed)) {
+        inIngredientBlock = false;
+      } else {
+        continue;
+      }
+    }
+    filtered.push(line);
+  }
+  return filtered.join('\n');
+}
+
+type NutritionColumnKind = 'per_100g' | 'per_serving' | 'percent_rda';
+
+function detectNutritionBasis(
+  nutritionText: string
+): { nutritionBasis: 'per_100g' | 'per_serving' | 'unknown'; nutritionBasisNote?: string } {
+  const per100Re = /\bper\s*100\s*(?:g|gm|gms|grams?|ml|l)\b|\/\s*100\s*(?:g|ml)\b|\b100\s*(?:g|ml)\s*(?:\||:)/i;
+  const perServingRe = /\bper\s*(?:serv(?:e|ing)|pack|pouch|sachet|biscuit|piece|unit|cup|bar|bottle|can)\b/i;
+
+  if (per100Re.test(nutritionText)) return { nutritionBasis: 'per_100g' };
+  if (perServingRe.test(nutritionText)) {
+    return {
+      nutritionBasis: 'per_serving',
+      nutritionBasisNote: 'Label nutrition values appear to be stated per serving rather than per 100 g.',
+    };
+  }
+  return { nutritionBasis: 'unknown' };
+}
+
+function hasSnapshotValues(snap?: NutritionValuesSnapshot): boolean {
+  if (!snap) return false;
+  return Object.values(snap).some((v) => typeof v === 'number' && Number.isFinite(v));
+}
+
+function mapNutrientLabelToKey(label: string): keyof NutritionValuesSnapshot | null {
+  const cleaned = label.replace(/\(\s*(?:kcal|kj|mcg|mg|g|%)\s*\)/gi, ' ').replace(/\s+/g, ' ').trim();
+  if (!cleaned) return null;
+  if (/\badded\s+sugars?\b/i.test(cleaned)) return 'addedSugar';
+  if (/\btotal\s+sugars?\b|\bof\s+which\s+sugars?\b/i.test(cleaned)) return 'totalSugar';
+  if (/\bsugars?\b/i.test(cleaned) && !/\badded\b/i.test(cleaned)) return 'totalSugar';
+  if (/\bsodium\b/i.test(cleaned)) return 'sodiumMg';
+  if (/\bsalt\b/i.test(cleaned)) return 'saltG';
+  if (/\bsaturated\s*(?:fat(?:ty\s*acids?)?)?\b|\bsaturates\b/i.test(cleaned)) return 'saturatedFat';
+  if (/\btrans[-\s]*fat(?:ty\s*acids?)?\b/i.test(cleaned)) return 'transFat';
+  if (/\bcholesterol\b/i.test(cleaned)) return 'cholesterolMg';
+  if (/\benergy\b|\bcalories\b/i.test(cleaned)) return 'caloriesKcal';
+  if (/\bproteins?\b/i.test(cleaned)) return 'protein';
+  if (/\b(?:dietary\s+)?fib(?:re|er)s?\b/i.test(cleaned)) return 'fibre';
+  if (/\bcalcium\b/i.test(cleaned)) return 'calciumMg';
+  if (/\biron\b/i.test(cleaned)) return 'ironMg';
+  if (/\bpotassium\b/i.test(cleaned)) return 'potassiumMg';
+  return null;
+}
+
+function isKnownNutrientRowLabel(line: string): boolean {
+  if (/\d/.test(line.replace(/\(\s*(?:g|mg|mcg|kcal|kj|%)\s*\)/gi, ''))) return false;
+  return (
+    mapNutrientLabelToKey(line) !== null ||
+    /^(?:total\s+)?(?:carbohydrate|carbs?|fat|lipids?|dietary\s+fib(?:re|er)|mufa|pufa|vitamins?|minerals?)\b/i.test(
+      line.trim()
+    )
+  );
+}
+
+function classifyColumnHeaderCell(cell: string): NutritionColumnKind | null {
+  const c = cell.trim();
+  if (!c) return null;
+  if (/%\s*(?:rda|dv|daily\s*value)\b|\brda\s*%|\b%\s*daily\b|\bdaily\s*value\s*%/i.test(c)) {
+    return 'percent_rda';
+  }
+  if (/\bper\s*(?:serv(?:e|ing)|pack|pouch|sachet|biscuit|piece|unit|cup|bar|bottle|can)\b|\bserv(?:e|ing)\s*\(/i.test(c)) {
+    return 'per_serving';
+  }
+  if (/\bper\s*100\s*(?:g|gm|gms|grams?|ml|l)\b|\/\s*100\s*(?:g|ml)\b|\b100\s*(?:g|ml)\b/i.test(c)) {
+    return 'per_100g';
+  }
+  return null;
+}
+
+function splitTableLine(line: string): { cells: string[]; delimited: boolean } {
+  if (line.includes('|')) {
+    const raw = line.split('|').map((c) => c.trim());
+    while (raw.length > 0 && raw[0] === '') raw.shift();
+    while (raw.length > 0 && raw[raw.length - 1] === '') raw.pop();
+    return { cells: raw, delimited: true };
+  }
+  if (line.includes('\t')) {
+    return {
+      cells: line
+        .split(/\t+/)
+        .map((c) => c.trim())
+        .filter(Boolean),
+      delimited: true,
+    };
+  }
+  if (/\s{2,}/.test(line.trim())) {
+    return {
+      cells: line
+        .trim()
+        .split(/\s{2,}/)
+        .map((c) => c.trim())
+        .filter(Boolean),
+      delimited: true,
+    };
+  }
+  return { cells: [line.trim()], delimited: false };
+}
+
+function parseColumnHeaderLine(
+  line: string
+): { cols: NutritionColumnKind[]; labels: string[] } | null {
+  const { cells, delimited } = splitTableLine(line);
+  if (delimited && cells.length >= 2) {
+    const found: Array<{ kind: NutritionColumnKind; label: string }> = [];
+    for (const cell of cells) {
+      const kind = classifyColumnHeaderCell(cell);
+      if (kind) found.push({ kind, label: cell });
+    }
+    if (found.length >= 2) {
+      return {
+        cols: found.map((f) => f.kind),
+        labels: found.map((f) => f.label),
+      };
+    }
+  }
+
+  // Handle single-space header rows such as "Nutrient Per Serve Per 100 g %RDA"
+  const tokenRe =
+    /%\s*(?:rda|dv|daily\s*value)\b|\brda\s*%|\bper\s*(?:serv(?:e|ing)|pack|pouch|sachet|biscuit|piece|unit|cup|bar|bottle|can)(?:\s*\([^)]{1,20}\))?|\bper\s*100\s*(?:g|gm|gms|grams?|ml|l)\b|\/\s*100\s*(?:g|ml)\b/gi;
+  const matches: Array<{ index: number; end: number; kind: NutritionColumnKind; label: string }> = [];
+  let m: RegExpExecArray | null;
+  while ((m = tokenRe.exec(line)) !== null) {
+    const kind = classifyColumnHeaderCell(m[0]);
+    if (!kind) continue;
+    const prev = matches[matches.length - 1];
+    if (prev && m.index < prev.end) continue;
+    matches.push({ index: m.index, end: m.index + m[0].length, kind, label: m[0].trim() });
+  }
+  if (matches.length >= 2) {
+    return {
+      cols: matches.map((f) => f.kind),
+      labels: matches.map((f) => f.label),
+    };
+  }
+  return null;
+}
+
+function detectColumnMajorNutrition(nutritionText: string): boolean {
+  const lines = nutritionText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+  if (lines.length < 6) return false;
+
+  let labelOnlyLines = 0;
+  let numericOnlyLines = 0;
+  let alignedDataLines = 0;
+
+  for (const line of lines) {
+    if (/^(?:nutritional?\s+(?:information|facts|value|panel)|nutrition\s+(?:facts|information|table|panel)|approximate\s+composition)\b/i.test(line)) {
+      continue;
+    }
+    if (parseColumnHeaderLine(line)) continue;
+    if (/^(?:serving\s*size|servings?\s+per)\b/i.test(line)) continue;
+    if (/^\*?\s*(?:%?\s*rda|based\s+on|reference\s+intake)/i.test(line)) continue;
+    // Skip single-line header words like "Per 100 g" or "%RDA"
+    if (classifyColumnHeaderCell(line) && !/^(?:energy|calories|protein|sugar|sodium|salt|fat|fibre|fiber|calcium|iron|potassium)\b/i.test(line)) {
+      continue;
+    }
+
+    if (/^(?:<\s*)?[\d,]+(?:\.\d+)?\s*(?:%|kcal|kj|mcg|mg|g)?$/i.test(line)) {
+      numericOnlyLines++;
+    } else if (isKnownNutrientRowLabel(line)) {
+      labelOnlyLines++;
+    } else {
+      const hasNutrient = mapNutrientLabelToKey(line) !== null || /\b(?:total\s+)?(?:carbohydrate|carbs?|total\s+fat)\b/i.test(line);
+      const hasVal = /\d+(?:\.\d+)?/.test(line);
+      if (hasNutrient && hasVal) alignedDataLines++;
+    }
+  }
+
+  return labelOnlyLines >= 3 && numericOnlyLines >= 3 && alignedDataLines <= 1;
+}
+
+function parseCellQuantity(
+  rawCell: string,
+  nutrientKey: keyof NutritionValuesSnapshot | null,
+  labelUnit?: string | null
+): { value?: number; isPercent: boolean; isEmpty: boolean; unit?: string } {
+  const cell = rawCell.trim();
+  if (!cell || /^(?:-|–|—|nd|n\/a|nil|tr|trace|negligible)$/i.test(cell)) {
+    return { isPercent: false, isEmpty: true };
+  }
+  if (/%/.test(cell)) {
+    const pct = cell.match(/([\d,]+(?:\.\d+)?)\s*%/);
+    return {
+      value: pct ? parseNutrientNumber(pct[1]) : undefined,
+      isPercent: true,
+      isEmpty: !pct,
+      unit: '%',
+    };
+  }
+  // Handle "450 kcal / 1882 kJ" slash pairs on Energy rows
+  if (nutrientKey === 'caloriesKcal') {
+    const kcalMatch = cell.match(/([\d,]+(?:\.\d+)?)\s*kcal\b/i);
+    if (kcalMatch) {
+      return { value: parseNutrientNumber(kcalMatch[1]), isPercent: false, isEmpty: false, unit: 'kcal' };
+    }
+    if (/\bkj\b/i.test(cell) && !/\bkcal\b/i.test(cell)) {
+      return { isPercent: false, isEmpty: true, unit: 'kJ' };
+    }
+  }
+
+  const m = cell.match(/^(?:<\s*)?([\d,]+(?:\.\d+)?)\s*(kcal|kj|mcg|mg|g)?$/i);
+  if (!m) {
+    return { isPercent: false, isEmpty: true };
+  }
+  let val = parseNutrientNumber(m[1]);
+  if (!Number.isFinite(val) || val < 0) return { isPercent: false, isEmpty: true };
+  const unit = (m[2] ?? labelUnit ?? '').toLowerCase();
+
+  if (nutrientKey === 'sodiumMg' || nutrientKey === 'cholesterolMg' || nutrientKey === 'calciumMg' || nutrientKey === 'potassiumMg') {
+    if (unit === 'g') val *= 1000;
+  } else if (nutrientKey === 'ironMg') {
+    if (unit === 'g') val *= 1000;
+    else if (unit === 'mcg') val *= 0.001;
+  }
+  return { value: val, isPercent: false, isEmpty: false, unit: unit || undefined };
+}
+
+function extractUnitFromRowLabel(label: string): string | undefined {
+  const m = label.match(/\(\s*(kcal|kj|mcg|mg|g|%)\s*\)/i);
+  return m ? m[1].toLowerCase() : undefined;
+}
+
+function extractValueTokensFromUnalignedRow(
+  tail: string
+): string[] {
+  const tokens: string[] = [];
+  const re =
+    /(?:<\s*)?[\d,]+(?:\.\d+)?\s*(?:kcal|kj|mcg|mg|g|%)(?:\s*\/\s*[\d,]+(?:\.\d+)?\s*kj)?|(?:<\s*)?[\d,]+(?:\.\d+)?(?=\s|$)|(?<=^|\s)(?:-|–|—|ND|Nil)(?=\s|$)/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(tail)) !== null) {
+    const t = m[0].trim();
+    if (t) tokens.push(t);
+  }
+  return tokens;
+}
+
+function sanitizeSnapshot(snap: NutritionValuesSnapshot): {
+  snapshot: NutritionValuesSnapshot;
+  sugarMismatch: boolean;
+  sodiumSource?: 'printed' | 'derived_from_salt';
+} {
+  const out: NutritionValuesSnapshot = { ...snap };
+  let sugarMismatch = false;
+  if (
+    out.totalSugar !== undefined &&
+    out.addedSugar !== undefined &&
+    Number.isFinite(out.totalSugar) &&
+    Number.isFinite(out.addedSugar) &&
+    out.addedSugar > out.totalSugar
+  ) {
+    out.totalSugar = undefined;
+    out.addedSugar = undefined;
+    sugarMismatch = true;
+  }
+  let sodiumSource: 'printed' | 'derived_from_salt' | undefined;
+  if (out.sodiumMg !== undefined && Number.isFinite(out.sodiumMg)) {
+    sodiumSource = 'printed';
+  } else if (out.saltG !== undefined && Number.isFinite(out.saltG)) {
+    out.sodiumMg = Math.round(out.saltG * SALT_TO_SODIUM_MG * 10) / 10;
+    sodiumSource = 'derived_from_salt';
+  }
+  return { snapshot: out, sugarMismatch, sodiumSource };
+}
+
+interface ParsedMultiColumnTable {
+  detected: boolean;
+  columns: string[];
+  rows: NutritionTableRow[];
+  per100g: NutritionValuesSnapshot;
+  perServing: NutritionValuesSnapshot;
+  percentRda: Record<string, number>;
+  hasPer100gCol: boolean;
+  hasPerServingCol: boolean;
+  hasAmbiguousAlignment: boolean;
+}
+
+function parseMultiColumnNutritionTable(nutritionText: string): ParsedMultiColumnTable {
+  const empty: ParsedMultiColumnTable = {
+    detected: false,
+    columns: [],
+    rows: [],
+    per100g: {},
+    perServing: {},
+    percentRda: {},
+    hasPer100gCol: false,
+    hasPerServingCol: false,
+    hasAmbiguousAlignment: false,
+  };
+
+  const lines = nutritionText.split(/\r?\n/);
+  let headerIdx = -1;
+  let header: { cols: NutritionColumnKind[]; labels: string[] } | null = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    const candidate = parseColumnHeaderLine(trimmed);
+    if (candidate) {
+      headerIdx = i;
+      header = candidate;
+      break;
+    }
+  }
+  if (!header || headerIdx < 0) return empty;
+
+  const per100g: NutritionValuesSnapshot = {};
+  const perServing: NutritionValuesSnapshot = {};
+  const percentRda: Record<string, number> = {};
+  const rows: NutritionTableRow[] = [];
+  let hasAmbiguousAlignment = false;
+
+  for (let i = headerIdx + 1; i < lines.length; i++) {
+    const trimmed = lines[i].trim();
+    if (!trimmed) continue;
+    if (/^\*?\s*(?:%?\s*rda\s+(?:values?|based|calculated)|based\s+on\s+a?\s*2000)/i.test(trimmed)) break;
+    if (/^(?:ingredients?|allergen|storage|manufactured|packed|marketed|best\s+before|use\s+by|exp|mfg|mfd)\b/i.test(trimmed)) break;
+    if (/^(?:serving\s*size|servings?\s+per)\b/i.test(trimmed)) continue;
+
+    const { cells, delimited } = splitTableLine(trimmed);
+    let label = '';
+    let valueCells: string[] = [];
+
+    if (delimited && cells.length >= 2) {
+      label = cells[0];
+      valueCells = cells.slice(1);
+    } else {
+      const labelMatch = trimmed.match(/^([A-Za-z][A-Za-z\s(),/-]{1,40}?)(?=\s+(?:<\s*)?[\d-]|$)/);
+      if (!labelMatch) continue;
+      label = labelMatch[1].trim();
+      const tail = trimmed.slice(labelMatch[0].length).trim();
+      if (!tail) continue;
+      valueCells = extractValueTokensFromUnalignedRow(tail);
+    }
+
+    const nutrientKey = mapNutrientLabelToKey(label);
+    const labelUnit = extractUnitFromRowLabel(label);
+
+    if (valueCells.length !== header.cols.length) {
+      // Never guess which column a number belongs to when cell count disagrees with header count.
+      hasAmbiguousAlignment = true;
+      rows.push({
+        label,
+        unit: labelUnit ?? null,
+        per100g: null,
+        perServing: null,
+        percentRda: null,
+        sourceColumn: 'unknown',
+      });
+      continue;
+    }
+
+    const row: NutritionTableRow = {
+      label,
+      unit: labelUnit ?? null,
+      per100g: null,
+      perServing: null,
+      percentRda: null,
+      sourceColumn: header.cols.includes('per_100g')
+        ? 'per_100g'
+        : header.cols.includes('per_serving')
+          ? 'per_serving'
+          : header.cols.includes('percent_rda')
+            ? 'percent_rda'
+            : 'unknown',
+    };
+
+    for (let c = 0; c < header.cols.length; c++) {
+      const colKind = header.cols[c];
+      const parsed = parseCellQuantity(valueCells[c], nutrientKey, labelUnit);
+      if (colKind === 'percent_rda' || parsed.isPercent) {
+        if (parsed.value !== undefined && Number.isFinite(parsed.value)) {
+          row.percentRda = parsed.value;
+          const rdaKey = nutrientKey ?? label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+          if (rdaKey) percentRda[rdaKey] = parsed.value;
+        }
+        continue;
+      }
+      if (parsed.isEmpty || parsed.value === undefined || !Number.isFinite(parsed.value)) continue;
+      if (colKind === 'per_100g') {
+        row.per100g = parsed.value;
+        if (nutrientKey && parsed.unit !== '%') {
+          per100g[nutrientKey] = parsed.value;
+        }
+      } else if (colKind === 'per_serving') {
+        row.perServing = parsed.value;
+        if (nutrientKey && parsed.unit !== '%') {
+          perServing[nutrientKey] = parsed.value;
+        }
+      }
+    }
+
+    rows.push(row);
+  }
+
+  return {
+    detected: true,
+    columns: header.labels,
+    rows,
+    per100g,
+    perServing,
+    percentRda,
+    hasPer100gCol: header.cols.includes('per_100g'),
+    hasPerServingCol: header.cols.includes('per_serving'),
+    hasAmbiguousAlignment,
+  };
+}
+
+function extractFlatNutritionValues(nutritionText: string): {
+  snapshot: NutritionValuesSnapshot;
+  sugarMismatch: boolean;
+  sodiumSource?: 'printed' | 'derived_from_salt';
+} {
+  let addedSugar: number | undefined;
+  const added1 = nutritionText.match(/\badded\s+sugars?\s*:?\s*([\d,]+(?:\.\d+)?)\s*g\b(?!\s*%)/i);
+  const added2 = nutritionText.match(/\badded\s+sugars?\s*\(\s*g\s*\)\s*:?\s*([\d,]+(?:\.\d+)?)\b(?!\s*%)(?!\s*(?:rda|dv)\b)/i);
+  if (added1) addedSugar = parseNutrientNumber(added1[1]);
+  else if (added2) addedSugar = parseNutrientNumber(added2[1]);
+
+  let totalSugar: number | undefined;
+  const ts1 = nutritionText.match(/\btotal\s+sugars?\s*:?\s*([\d,]+(?:\.\d+)?)\s*g\b(?!\s*%)/i);
+  const ts2 = nutritionText.match(/\btotal\s+sugars?\s*\(\s*g\s*\)\s*:?\s*([\d,]+(?:\.\d+)?)\b(?!\s*%)(?!\s*(?:rda|dv)\b)/i);
+  const ts3 = nutritionText.match(/\bof\s+which\s+sugars?\s*:?\s*([\d,]+(?:\.\d+)?)\s*g\b(?!\s*%)/i);
+  const withoutAddedSugar = nutritionText.replace(
+    /\badded\s+sugars?\s*(?:\(\s*g\s*\))?\s*:?\s*[\d,]+(?:\.\d+)?\s*g?\b(?!\s*%)/gi,
+    ' '
+  );
+  const ts4 = withoutAddedSugar.match(/\bsugars?\s*\(\s*g\s*\)\s*:?\s*([\d,]+(?:\.\d+)?)\b(?!\s*%)(?!\s*(?:rda|dv)\b)/i);
+  const ts5 = withoutAddedSugar.match(/\bsugars?\s*:\s*([\d,]+(?:\.\d+)?)\s*g\b(?!\s*%)/i);
+  const ts6 = withoutAddedSugar.match(/\bsugars?\s+([\d,]+(?:\.\d+)?)\s*g\b(?!\s*%)/i);
+  if (ts1) totalSugar = parseNutrientNumber(ts1[1]);
+  else if (ts2) totalSugar = parseNutrientNumber(ts2[1]);
+  else if (ts3) totalSugar = parseNutrientNumber(ts3[1]);
+  else if (ts4) totalSugar = parseNutrientNumber(ts4[1]);
+  else if (ts5) totalSugar = parseNutrientNumber(ts5[1]);
+  else if (ts6) totalSugar = parseNutrientNumber(ts6[1]);
+
+  let sodiumMg: number | undefined;
+  const nUnitAfter = nutritionText.match(/\bsodium\s*:?\s*([\d,]+(?:\.\d+)?)\s*(mg|g)\b(?!\s*%)/i);
+  const nUnitHeader = nutritionText.match(/\bsodium\s*\(\s*(mg|g)\s*\)\s*:?\s*([\d,]+(?:\.\d+)?)\b(?!\s*%)(?!\s*(?:rda|dv)\b)/i);
+  if (nUnitAfter) {
+    sodiumMg = parseNutrientNumber(nUnitAfter[1]) * (nUnitAfter[2].toLowerCase() === 'g' ? 1000 : 1);
+  } else if (nUnitHeader) {
+    sodiumMg = parseNutrientNumber(nUnitHeader[2]) * (nUnitHeader[1].toLowerCase() === 'g' ? 1000 : 1);
+  }
+
+  let saltG: number | undefined;
+  const saltAfter = nutritionText.match(/\bsalt\s*:?\s*([\d,]+(?:\.\d+)?)\s*g\b(?!\s*%)/i);
+  const saltHeader = nutritionText.match(/\bsalt\s*\(\s*g\s*\)\s*:?\s*([\d,]+(?:\.\d+)?)\b(?!\s*%)(?!\s*(?:rda|dv)\b)/i);
+  if (saltAfter) saltG = parseNutrientNumber(saltAfter[1]);
+  else if (saltHeader) saltG = parseNutrientNumber(saltHeader[1]);
+
+  let saturatedFat: number | undefined;
+  const sfStrict = nutritionText.match(/(?:saturated\s*(?:fat(?:ty\s*acids?)?)?|saturates)\s*:?\s*([\d,]+(?:\.\d+)?)\s*g\b(?!\s*%)/i);
+  const sfHeader = nutritionText.match(/(?:saturated\s*(?:fat(?:ty\s*acids?)?)?|saturates)\s*\(\s*g\s*\)\s*:?\s*([\d,]+(?:\.\d+)?)\b(?!\s*%)(?!\s*(?:rda|dv)\b)/i);
+  if (sfStrict) saturatedFat = parseNutrientNumber(sfStrict[1]);
+  else if (sfHeader) saturatedFat = parseNutrientNumber(sfHeader[1]);
+
+  let transFat: number | undefined;
+  const tf1 = nutritionText.match(/\btrans[-\s]+fat(?:ty\s*acids?)?\s*:?\s*([\d,]+(?:\.\d+)?)\s*g\b(?!\s*%)/i);
+  const tfHeader = nutritionText.match(/\btrans[-\s]+fat(?:ty\s*acids?)?\s*\(\s*g\s*\)\s*:?\s*([\d,]+(?:\.\d+)?)\b(?!\s*%)(?!\s*(?:rda|dv)\b)/i);
+  const tfMatch = tf1 ?? tfHeader;
+  if (tfMatch) {
+    const parsedTf = parseNutrientNumber(tfMatch[1]);
+    if (Number.isFinite(parsedTf) && parsedTf >= 0) transFat = parsedTf;
+  }
+
+  let cholesterolMg: number | undefined;
+  const ch1 = nutritionText.match(/cholesterol\s*:?\s*([\d,]+(?:\.\d+)?)\s*(mg|g)\b(?!\s*%)/i);
+  const chHeader = nutritionText.match(/cholesterol\s*\(\s*(mg|g)\s*\)\s*:?\s*([\d,]+(?:\.\d+)?)\b(?!\s*%)(?!\s*(?:rda|dv)\b)/i);
+  if (ch1) cholesterolMg = parseNutrientNumber(ch1[1]) * (ch1[2].toLowerCase() === 'g' ? 1000 : 1);
+  else if (chHeader) cholesterolMg = parseNutrientNumber(chHeader[2]) * (chHeader[1].toLowerCase() === 'g' ? 1000 : 1);
+
+  let caloriesKcal: number | undefined;
+  const cal1 = nutritionText.match(/(?:energy|calories)\s*(?:\(\s*kcal\s*\))?\s*:?\s*([\d,]+(?:\.\d+)?)\s*kcal\b(?!\s*%)/i);
+  const calHeader = nutritionText.match(/(?:energy|calories)\s*\(\s*kcal\s*\)\s*:?\s*([\d,]+(?:\.\d+)?)\b(?!\s*%)(?!\s*(?:rda|dv)\b)/i);
+  if (cal1) caloriesKcal = parseNutrientNumber(cal1[1]);
+  else if (calHeader) caloriesKcal = parseNutrientNumber(calHeader[1]);
+
+  let protein: number | undefined;
+  const pr1 = nutritionText.match(/\bproteins?\s*:?\s*([\d,]+(?:\.\d+)?)\s*g\b(?!\s*%)/i);
+  const prHeader = nutritionText.match(/\bproteins?\s*\(\s*g\s*\)\s*:?\s*([\d,]+(?:\.\d+)?)\b(?!\s*%)(?!\s*(?:rda|dv)\b)/i);
+  if (pr1) protein = parseNutrientNumber(pr1[1]);
+  else if (prHeader) protein = parseNutrientNumber(prHeader[1]);
+
+  let fibre: number | undefined;
+  const fb1 = nutritionText.match(/(?:dietary\s+)?fib(?:re|er)s?\s*:?\s*([\d,]+(?:\.\d+)?)\s*g\b(?!\s*%)/i);
+  const fbHeader = nutritionText.match(/(?:dietary\s+)?fib(?:re|er)s?\s*\(\s*g\s*\)\s*:?\s*([\d,]+(?:\.\d+)?)\b(?!\s*%)(?!\s*(?:rda|dv)\b)/i);
+  if (fb1) fibre = parseNutrientNumber(fb1[1]);
+  else if (fbHeader) fibre = parseNutrientNumber(fbHeader[1]);
+
+  let calciumMg: number | undefined;
+  const ca1 = nutritionText.match(/\bcalcium\s*:?\s*([\d,]+(?:\.\d+)?)\s*(mg|g)\b(?!\s*%)/i);
+  const caHeader = nutritionText.match(/\bcalcium\s*\(\s*(mg|g)\s*\)\s*:?\s*([\d,]+(?:\.\d+)?)\b(?!\s*%)(?!\s*(?:rda|dv)\b)/i);
+  if (ca1) calciumMg = parseNutrientNumber(ca1[1]) * (ca1[2].toLowerCase() === 'g' ? 1000 : 1);
+  else if (caHeader) calciumMg = parseNutrientNumber(caHeader[2]) * (caHeader[1].toLowerCase() === 'g' ? 1000 : 1);
+
+  let ironMg: number | undefined;
+  const fe1 = nutritionText.match(/\biron\s*:?\s*([\d,]+(?:\.\d+)?)\s*(mg|mcg|g)\b(?!\s*%)/i);
+  if (fe1) {
+    const unit = fe1[2].toLowerCase();
+    ironMg = parseNutrientNumber(fe1[1]) * (unit === 'g' ? 1000 : unit === 'mcg' ? 0.001 : 1);
+  }
+
+  let potassiumMg: number | undefined;
+  const k1 = nutritionText.match(/\bpotassium\s*:?\s*([\d,]+(?:\.\d+)?)\s*(mg|g)\b(?!\s*%)/i);
+  const kHeader = nutritionText.match(/\bpotassium\s*\(\s*(mg|g)\s*\)\s*:?\s*([\d,]+(?:\.\d+)?)\b(?!\s*%)(?!\s*(?:rda|dv)\b)/i);
+  if (k1) potassiumMg = parseNutrientNumber(k1[1]) * (k1[2].toLowerCase() === 'g' ? 1000 : 1);
+  else if (kHeader) potassiumMg = parseNutrientNumber(kHeader[2]) * (kHeader[1].toLowerCase() === 'g' ? 1000 : 1);
+
+  return sanitizeSnapshot({
+    totalSugar,
+    addedSugar,
+    sodiumMg,
+    saltG,
+    saturatedFat,
+    transFat,
+    cholesterolMg,
+    caloriesKcal,
+    protein,
+    fibre,
+    calciumMg,
+    ironMg,
+    potassiumMg,
+  });
 }
 
 interface ParsedNutrition {
   sugar?: number;
+  totalSugar?: number;
+  addedSugar?: number;
+  sugarMismatch?: boolean;
   sodiumMg?: number;
+  saltG?: number;
+  sodiumSource?: 'printed' | 'derived_from_salt';
+  nutritionBasis: 'per_100g' | 'per_serving' | 'unknown';
+  nutritionBasisNote?: string;
+  nutritionColumns?: string[];
+  nutritionRows?: NutritionTableRow[];
+  nutritionPerServing?: NutritionValuesSnapshot;
+  nutritionPercentRda?: Record<string, number>;
+  columnMajor?: boolean;
+  tableAmbiguous?: boolean;
   saturatedFat?: number;
   transFat?: number;
   cholesterolMg?: number;
@@ -249,78 +882,107 @@ interface ParsedNutrition {
 }
 
 function extractNutrition(rawText: string): ParsedNutrition {
-  let sugar: number | undefined;
-  const s1 = rawText.match(/of which sugars?\s*:?\s*([\d.]+)\s*g/i);
-  const s2 = rawText.match(/\bsugars?\s*:\s*([\d.]+)\s*g/i);
-  const s3 = rawText.match(/\bsugars?\s+(\d+(?:\.\d+)?)\s*g/i);
-  if (s1) sugar = parseFloat(s1[1]);
-  else if (s2) sugar = parseFloat(s2[1]);
-  else if (s3) sugar = parseFloat(s3[1]);
-
-  let sodiumMg: number | undefined;
-  const n1 = rawText.match(/sodium\s*:?\s*([\d.]+)\s*(mg|g)/i);
-  const n2 = rawText.match(/\bsalt\s*:?\s*([\d.]+)\s*g/i);
-  if (n1) sodiumMg = parseFloat(n1[1]) * (n1[2].toLowerCase() === 'g' ? 1000 : 1);
-  else if (n2) sodiumMg = parseFloat(n2[1]) * 400;
-
-  let saturatedFat: number | undefined;
-  const sf1 = rawText.match(/(?:saturated\s*(?:fat(?:ty\s*acids?)?)?|saturates)\s*:?\s*([\d.]+)\s*g/i);
-  if (sf1) saturatedFat = parseFloat(sf1[1]);
-
-  let transFat: number | undefined;
-  const tf1 = rawText.match(/\btrans[-\s]+fat(?:ty\s*acids?)?\s*:?\s*([\d.]+)\s*g\b/i);
-  if (tf1) {
-    const parsedTf = parseFloat(tf1[1]);
-    if (Number.isFinite(parsedTf) && parsedTf >= 0) transFat = parsedTf;
-  }
-
-  let cholesterolMg: number | undefined;
-  const ch1 = rawText.match(/cholesterol\s*:?\s*([\d.]+)\s*(mg|g)/i);
-  if (ch1) cholesterolMg = parseFloat(ch1[1]) * (ch1[2].toLowerCase() === 'g' ? 1000 : 1);
-
-  let caloriesKcal: number | undefined;
-  const cal1 = rawText.match(/(?:energy|calories)\s*:?\s*([\d.]+)\s*kcal/i);
-  if (cal1) caloriesKcal = parseFloat(cal1[1]);
-
-  let protein: number | undefined;
-  const pr1 = rawText.match(/\bproteins?\s*:?\s*([\d.]+)\s*g/i);
-  if (pr1) protein = parseFloat(pr1[1]);
-
-  let fibre: number | undefined;
-  const fb1 = rawText.match(/(?:dietary\s+)?fib(?:re|er)s?\s*:?\s*([\d.]+)\s*g/i);
-  if (fb1) fibre = parseFloat(fb1[1]);
-
-  let calciumMg: number | undefined;
-  const ca1 = rawText.match(/\bcalcium\s*:?\s*([\d.]+)\s*(mg|g)\b/i);
-  if (ca1) calciumMg = parseFloat(ca1[1]) * (ca1[2].toLowerCase() === 'g' ? 1000 : 1);
-
-  let ironMg: number | undefined;
-  const fe1 = rawText.match(/\biron\s*:?\s*([\d.]+)\s*(mg|mcg|g)\b/i);
-  if (fe1) {
-    const unit = fe1[2].toLowerCase();
-    ironMg = parseFloat(fe1[1]) * (unit === 'g' ? 1000 : unit === 'mcg' ? 0.001 : 1);
-  }
-
-  let potassiumMg: number | undefined;
-  const k1 = rawText.match(/\bpotassium\s*:?\s*([\d.]+)\s*(mg|g)\b/i);
-  if (k1) potassiumMg = parseFloat(k1[1]) * (k1[2].toLowerCase() === 'g' ? 1000 : 1);
-
+  const nutritionText = isolateNutritionText(rawText);
   let servingSizeText: string | undefined;
-  const srv1 = rawText.match(/\bserving\s*size\s*:?\s*([^\n,;]{2,40})/i);
+  const srv1 = nutritionText.match(/\bserving\s*size\s*:?\s*([^\n,;]{2,40})/i) ?? rawText.match(/\bserving\s*size\s*:?\s*([^\n,;]{2,40})/i);
   if (srv1) servingSizeText = srv1[1].trim();
 
+  // 1. Reject misaligned column-major OCR rather than guessing column assignments.
+  if (detectColumnMajorNutrition(nutritionText)) {
+    return {
+      nutritionBasis: 'unknown',
+      nutritionBasisNote:
+        'Nutrition table layout appears misaligned (column-major OCR); verify values directly on the physical pack.',
+      columnMajor: true,
+      tableAmbiguous: true,
+      servingSizeText,
+    };
+  }
+
+  // 2. Column-aware multi-column table parsing (handles any column order).
+  const table = parseMultiColumnNutritionTable(nutritionText);
+  if (table.detected) {
+    const clean100 = sanitizeSnapshot(table.per100g);
+    const cleanSrv = sanitizeSnapshot(table.perServing);
+    const has100 = hasSnapshotValues(clean100.snapshot);
+    const hasSrv = hasSnapshotValues(cleanSrv.snapshot);
+    const nutritionBasis: ParsedNutrition['nutritionBasis'] =
+      has100 || (table.hasPer100gCol && !hasSrv)
+        ? 'per_100g'
+        : hasSrv
+          ? 'per_serving'
+          : 'unknown';
+    const nutritionBasisNote =
+      table.hasAmbiguousAlignment
+        ? 'One or more nutrition table rows had unclear column alignment and were left blank.'
+        : nutritionBasis === 'per_serving'
+          ? 'Label nutrition values appear to be stated per serving rather than per 100 g.'
+          : nutritionBasis === 'unknown'
+            ? 'Nutrition column basis could not be verified from the table header.'
+            : undefined;
+
+    return {
+      sugar: clean100.snapshot.totalSugar,
+      totalSugar: clean100.snapshot.totalSugar,
+      addedSugar: clean100.snapshot.addedSugar,
+      sugarMismatch: clean100.sugarMismatch || cleanSrv.sugarMismatch,
+      sodiumMg: clean100.snapshot.sodiumMg,
+      saltG: clean100.snapshot.saltG,
+      sodiumSource: clean100.sodiumSource,
+      nutritionBasis,
+      nutritionBasisNote,
+      nutritionColumns: table.columns,
+      nutritionRows: table.rows,
+      ...(hasSrv ? { nutritionPerServing: cleanSrv.snapshot } : {}),
+      ...(Object.keys(table.percentRda).length > 0 ? { nutritionPercentRda: table.percentRda } : {}),
+      tableAmbiguous: table.hasAmbiguousAlignment,
+      saturatedFat: clean100.snapshot.saturatedFat,
+      transFat: clean100.snapshot.transFat,
+      cholesterolMg: clean100.snapshot.cholesterolMg,
+      caloriesKcal: clean100.snapshot.caloriesKcal,
+      protein: clean100.snapshot.protein,
+      fibre: clean100.snapshot.fibre,
+      calciumMg: clean100.snapshot.calciumMg,
+      ironMg: clean100.snapshot.ironMg,
+      potassiumMg: clean100.snapshot.potassiumMg,
+      servingSizeText,
+    };
+  }
+
+  // 3. Single-column table fallback (never infers basis from unrelated fullText).
+  const { nutritionBasis, nutritionBasisNote } = detectNutritionBasis(nutritionText);
+  const flat = extractFlatNutritionValues(nutritionText);
+
+  if (nutritionBasis === 'per_serving') {
+    const hasSrv = hasSnapshotValues(flat.snapshot);
+    return {
+      sugarMismatch: flat.sugarMismatch,
+      nutritionBasis,
+      nutritionBasisNote,
+      ...(hasSrv ? { nutritionPerServing: flat.snapshot } : {}),
+      servingSizeText,
+    };
+  }
+
   return {
-    sugar,
-    sodiumMg,
-    saturatedFat,
-    transFat,
-    cholesterolMg,
-    caloriesKcal,
-    protein,
-    fibre,
-    calciumMg,
-    ironMg,
-    potassiumMg,
+    sugar: flat.snapshot.totalSugar,
+    totalSugar: flat.snapshot.totalSugar,
+    addedSugar: flat.snapshot.addedSugar,
+    sugarMismatch: flat.sugarMismatch,
+    sodiumMg: flat.snapshot.sodiumMg,
+    saltG: flat.snapshot.saltG,
+    sodiumSource: flat.sodiumSource,
+    nutritionBasis,
+    nutritionBasisNote,
+    saturatedFat: flat.snapshot.saturatedFat,
+    transFat: flat.snapshot.transFat,
+    cholesterolMg: flat.snapshot.cholesterolMg,
+    caloriesKcal: flat.snapshot.caloriesKcal,
+    protein: flat.snapshot.protein,
+    fibre: flat.snapshot.fibre,
+    calciumMg: flat.snapshot.calciumMg,
+    ironMg: flat.snapshot.ironMg,
+    potassiumMg: flat.snapshot.potassiumMg,
     servingSizeText,
   };
 }
@@ -385,7 +1047,18 @@ export function extractLabel(rawText: string, ocrConfidence?: number): Extracted
 
   const {
     sugar,
+    totalSugar,
+    addedSugar,
+    sugarMismatch,
     sodiumMg,
+    saltG,
+    sodiumSource,
+    nutritionBasis,
+    nutritionBasisNote,
+    nutritionColumns,
+    nutritionRows,
+    nutritionPerServing,
+    nutritionPercentRda,
     saturatedFat,
     transFat,
     cholesterolMg,
@@ -404,17 +1077,30 @@ export function extractLabel(rawText: string, ocrConfidence?: number): Extracted
     ? maySection.split(/[,;/]+/).map((s) => s.trim()).filter(Boolean)
     : [];
   const warnings: string[] = [];
-  if (sugar === undefined && HIGH_SUGAR_TERMS.some((t) => lower.includes(t))) {
+  if (sugarMismatch) {
+    warnings.push('Added sugars exceeded total sugars on the label; verify the nutrition table on the physical pack.');
+  } else if (sugar === undefined && nutritionBasis !== 'per_serving' && HIGH_SUGAR_TERMS.some((t) => lower.includes(t))) {
     warnings.push('Contains multiple sugar sources, but no clear sugar value was found on the label.');
   }
-  if (sodiumMg === undefined && SODIUM_TERMS.some((t) => lower.includes(t))) {
+  if (sodiumMg === undefined && nutritionBasis !== 'per_serving' && SODIUM_TERMS.some((t) => lower.includes(t))) {
     warnings.push('Contains salt or sodium sources, but no clear value was found on the label.');
   }
 
   const expiry = parseExpiry(rawText);
   const mrp = parseMrp(rawText);
-  const manufacturingDate = extractManufacturingDate(expiry.candidates);
-  const shelfLife = parseShelfLife(rawText);
+  const manufacturingDate =
+    extractManufacturingDate(expiry.candidates) ?? extractManufacturingDateFromText(rawText);
+  const printedShelfLife = parseShelfLife(rawText);
+  const calcShelfLife = printedShelfLife
+    ? undefined
+    : calculateShelfLifeFromDates(manufacturingDate, expiry);
+  const shelfLife = printedShelfLife ?? calcShelfLife?.text;
+  const shelfLifeSource: ExtractedLabel['shelfLifeSource'] = printedShelfLife
+    ? 'printed'
+    : calcShelfLife
+      ? 'calculated'
+      : undefined;
+  const shelfLifeBasis = calcShelfLife?.basis;
   const additivesReliable = ocrConfidence === undefined || ocrConfidence >= 60;
   const { ingredientInsights, unknownIngredients, analysisCompleteness } = buildInsightsAndCompleteness({
     ingredients,
@@ -437,8 +1123,20 @@ export function extractLabel(rawText: string, ocrConfidence?: number): Extracted
     mrp,
     manufacturingDate,
     shelfLife,
+    ...(shelfLifeSource ? { shelfLifeSource } : {}),
+    ...(shelfLifeBasis ? { shelfLifeBasis } : {}),
     sugarPer100g: sugar,
+    ...(totalSugar !== undefined ? { totalSugarPer100g: totalSugar } : {}),
+    ...(addedSugar !== undefined ? { addedSugarPer100g: addedSugar } : {}),
     sodiumMgPer100g: sodiumMg,
+    ...(saltG !== undefined ? { saltGPer100g: saltG } : {}),
+    ...(sodiumSource ? { sodiumSource } : {}),
+    ...(nutritionBasis !== 'unknown' ? { nutritionBasis } : {}),
+    ...(nutritionBasisNote ? { nutritionBasisNote } : {}),
+    ...(nutritionColumns && nutritionColumns.length > 0 ? { nutritionColumns } : {}),
+    ...(nutritionRows && nutritionRows.length > 0 ? { nutritionRows } : {}),
+    ...(nutritionPerServing ? { nutritionPerServing } : {}),
+    ...(nutritionPercentRda ? { nutritionPercentRda } : {}),
     saturatedFatPer100g: saturatedFat,
     transFatPer100g: transFat,
     cholesterolMgPer100g: cholesterolMg,
@@ -500,16 +1198,7 @@ export function extractLabelFromPhotos(
     }
   }
 
-  const additiveSeen = new Set<string>();
-  const additives: Additive[] = [];
-  for (const { label } of perPhoto) {
-    for (const a of label.additives) {
-      const key = (a.code || a.name).trim().toLowerCase();
-      if (additiveSeen.has(key)) continue;
-      additiveSeen.add(key);
-      additives.push(a);
-    }
-  }
+  const additives = dedupeAdditives(perPhoto.flatMap((p) => p.label.additives)).slice(0, 14);
 
   const detectedExpiries = perPhoto
     .map((p) => ({
@@ -522,22 +1211,12 @@ export function extractLabelFromPhotos(
   if (detectedExpiries.length === 1) {
     expiry = detectedExpiries[0].expiry;
   } else if (detectedExpiries.length > 1) {
-    const distinctIsos = new Set(
-      detectedExpiries.map((d) => d.expiry.iso).filter((v): v is string => Boolean(v))
-    );
-    if (distinctIsos.size <= 1) {
-      const statusRank: Record<ExtractedLabel['expiry']['status'], number> = {
-        expired: 4,
-        soon: 3,
-        ok: 2,
-        uncertain: 1,
-        unknown: 0,
-      };
-      detectedExpiries.sort(
-        (a, b) => statusRank[b.expiry.status] - statusRank[a.expiry.status] || b.conf - a.conf
-      );
-      expiry = detectedExpiries[0].expiry;
-    } else {
+    const withIsos = detectedExpiries.map((d) => d.expiry.iso).filter((v): v is string => Boolean(v));
+    const hasIsoConflict =
+      withIsos.length > 1 && withIsos.some((iso) => !areExpiryIsosCompatible(withIsos[0], iso));
+    const anyUncertain = detectedExpiries.some((d) => d.expiry.status === 'uncertain');
+
+    if (hasIsoConflict) {
       const texts = dedupePreserveOrder(
         detectedExpiries.map((d) => String(d.expiry.text ?? d.expiry.iso ?? '')).filter(Boolean)
       );
@@ -547,22 +1226,65 @@ export function extractLabelFromPhotos(
         text: texts.join(' / '),
         note: 'Different dates were read across the uploaded photos. Check the physical pack directly.',
       };
+    } else if (anyUncertain) {
+      // Never let another photo's "expired" verdict silence an uncertain/ambiguous date reading.
+      const uncertainItem =
+        detectedExpiries
+          .filter((d) => d.expiry.status === 'uncertain')
+          .sort((a, b) => b.conf - a.conf)[0];
+      expiry = uncertainItem.expiry;
+    } else {
+      const statusRank: Record<ExtractedLabel['expiry']['status'], number> = {
+        expired: 4,
+        soon: 3,
+        ok: 2,
+        uncertain: 1,
+        unknown: 0,
+      };
+      detectedExpiries.sort(
+        (a, b) =>
+          (b.expiry.precision === 'day' ? 1 : 0) - (a.expiry.precision === 'day' ? 1 : 0) ||
+          statusRank[b.expiry.status] - statusRank[a.expiry.status] ||
+          b.conf - a.conf
+      );
+      expiry = detectedExpiries[0].expiry;
     }
   }
 
   const rawDeclaredTerms = dedupePreserveOrder(perPhoto.flatMap((p) => p.label.rawDeclaredTerms ?? []));
   const rawMayTerms = dedupePreserveOrder(perPhoto.flatMap((p) => p.label.rawMayTerms ?? []));
-  const sugarPer100g = perPhoto.find((p) => p.label.sugarPer100g !== undefined)?.label.sugarPer100g;
-  const sodiumMgPer100g = perPhoto.find((p) => p.label.sodiumMgPer100g !== undefined)?.label.sodiumMgPer100g;
-  const saturatedFatPer100g = perPhoto.find((p) => p.label.saturatedFatPer100g !== undefined)?.label.saturatedFatPer100g;
-  const transFatPer100g = perPhoto.find((p) => p.label.transFatPer100g !== undefined)?.label.transFatPer100g;
-  const cholesterolMgPer100g = perPhoto.find((p) => p.label.cholesterolMgPer100g !== undefined)?.label.cholesterolMgPer100g;
-  const caloriesKcalPer100g = perPhoto.find((p) => p.label.caloriesKcalPer100g !== undefined)?.label.caloriesKcalPer100g;
-  const proteinPer100g = perPhoto.find((p) => p.label.proteinPer100g !== undefined)?.label.proteinPer100g;
-  const fibrePer100g = perPhoto.find((p) => p.label.fibrePer100g !== undefined)?.label.fibrePer100g;
-  const calciumMgPer100g = perPhoto.find((p) => p.label.calciumMgPer100g !== undefined)?.label.calciumMgPer100g;
-  const ironMgPer100g = perPhoto.find((p) => p.label.ironMgPer100g !== undefined)?.label.ironMgPer100g;
-  const potassiumMgPer100g = perPhoto.find((p) => p.label.potassiumMgPer100g !== undefined)?.label.potassiumMgPer100g;
+  const per100gPhotos = perPhoto.filter((p) => p.label.nutritionBasis === 'per_100g');
+  const unknownBasisPhotos = perPhoto.filter(
+    (p) => !p.label.nutritionBasis || p.label.nutritionBasis === 'unknown'
+  );
+  // Prefer verified per_100g photos; never mix per_serving values into per_100g slots.
+  const nutritionSourcePhotos =
+    per100gPhotos.length > 0 ? per100gPhotos : unknownBasisPhotos;
+  const sugarPer100g = nutritionSourcePhotos.find((p) => p.label.sugarPer100g !== undefined)?.label.sugarPer100g;
+  const totalSugarPer100g = nutritionSourcePhotos.find((p) => p.label.totalSugarPer100g !== undefined)?.label.totalSugarPer100g;
+  const addedSugarPer100g = nutritionSourcePhotos.find((p) => p.label.addedSugarPer100g !== undefined)?.label.addedSugarPer100g;
+  const sodiumSourceEntry = nutritionSourcePhotos.find((p) => p.label.sodiumMgPer100g !== undefined);
+  const sodiumMgPer100g = sodiumSourceEntry?.label.sodiumMgPer100g;
+  const sodiumSource = sodiumSourceEntry?.label.sodiumSource;
+  const saltGPer100g = nutritionSourcePhotos.find((p) => p.label.saltGPer100g !== undefined)?.label.saltGPer100g;
+  const basisEntry =
+    per100gPhotos[0] ?? perPhoto.find((p) => p.label.nutritionBasis && p.label.nutritionBasis !== 'unknown');
+  const nutritionBasis = basisEntry?.label.nutritionBasis;
+  const nutritionBasisNote = basisEntry?.label.nutritionBasisNote;
+  const tableEntry = perPhoto.find((p) => p.label.nutritionRows && p.label.nutritionRows.length > 0);
+  const nutritionColumns = tableEntry?.label.nutritionColumns;
+  const nutritionRows = tableEntry?.label.nutritionRows;
+  const nutritionPerServing = perPhoto.find((p) => p.label.nutritionPerServing)?.label.nutritionPerServing;
+  const nutritionPercentRda = perPhoto.find((p) => p.label.nutritionPercentRda)?.label.nutritionPercentRda;
+  const saturatedFatPer100g = nutritionSourcePhotos.find((p) => p.label.saturatedFatPer100g !== undefined)?.label.saturatedFatPer100g;
+  const transFatPer100g = nutritionSourcePhotos.find((p) => p.label.transFatPer100g !== undefined)?.label.transFatPer100g;
+  const cholesterolMgPer100g = nutritionSourcePhotos.find((p) => p.label.cholesterolMgPer100g !== undefined)?.label.cholesterolMgPer100g;
+  const caloriesKcalPer100g = nutritionSourcePhotos.find((p) => p.label.caloriesKcalPer100g !== undefined)?.label.caloriesKcalPer100g;
+  const proteinPer100g = nutritionSourcePhotos.find((p) => p.label.proteinPer100g !== undefined)?.label.proteinPer100g;
+  const fibrePer100g = nutritionSourcePhotos.find((p) => p.label.fibrePer100g !== undefined)?.label.fibrePer100g;
+  const calciumMgPer100g = nutritionSourcePhotos.find((p) => p.label.calciumMgPer100g !== undefined)?.label.calciumMgPer100g;
+  const ironMgPer100g = nutritionSourcePhotos.find((p) => p.label.ironMgPer100g !== undefined)?.label.ironMgPer100g;
+  const potassiumMgPer100g = nutritionSourcePhotos.find((p) => p.label.potassiumMgPer100g !== undefined)?.label.potassiumMgPer100g;
   const servingSizeText = perPhoto.find((p) => p.label.servingSizeText !== undefined)?.label.servingSizeText;
 
   const warnings: string[] = [];
@@ -604,8 +1326,22 @@ export function extractLabelFromPhotos(
   const mrp = perPhoto.map((p) => p.label.mrp).find(Boolean) ?? parseMrp(combinedRawText);
   const manufacturingDate =
     perPhoto.map((p) => p.label.manufacturingDate).find(Boolean) ??
-    extractManufacturingDate(expiry.candidates);
-  const shelfLife = perPhoto.map((p) => p.label.shelfLife).find(Boolean) ?? parseShelfLife(combinedRawText);
+    extractManufacturingDate(expiry.candidates) ??
+    extractManufacturingDateFromText(combinedRawText);
+  const printedShelfLife =
+    perPhoto
+      .filter((p) => p.label.shelfLifeSource === 'printed' && p.label.shelfLife)
+      .map((p) => p.label.shelfLife)[0] ?? parseShelfLife(combinedRawText);
+  const calcShelfLife = printedShelfLife
+    ? undefined
+    : calculateShelfLifeFromDates(manufacturingDate, expiry);
+  const shelfLife = printedShelfLife ?? calcShelfLife?.text;
+  const shelfLifeSource: ExtractedLabel['shelfLifeSource'] = printedShelfLife
+    ? 'printed'
+    : calcShelfLife
+      ? 'calculated'
+      : undefined;
+  const shelfLifeBasis = calcShelfLife?.basis;
 
   return {
     ingredients,
@@ -620,8 +1356,20 @@ export function extractLabelFromPhotos(
     mrp,
     manufacturingDate,
     shelfLife,
+    ...(shelfLifeSource ? { shelfLifeSource } : {}),
+    ...(shelfLifeBasis ? { shelfLifeBasis } : {}),
     sugarPer100g,
+    ...(totalSugarPer100g !== undefined ? { totalSugarPer100g } : {}),
+    ...(addedSugarPer100g !== undefined ? { addedSugarPer100g } : {}),
     sodiumMgPer100g,
+    ...(saltGPer100g !== undefined ? { saltGPer100g } : {}),
+    ...(sodiumSource ? { sodiumSource } : {}),
+    ...(nutritionBasis ? { nutritionBasis } : {}),
+    ...(nutritionBasisNote ? { nutritionBasisNote } : {}),
+    ...(nutritionColumns && nutritionColumns.length > 0 ? { nutritionColumns } : {}),
+    ...(nutritionRows && nutritionRows.length > 0 ? { nutritionRows } : {}),
+    ...(nutritionPerServing ? { nutritionPerServing } : {}),
+    ...(nutritionPercentRda ? { nutritionPercentRda } : {}),
     saturatedFatPer100g,
     transFatPer100g,
     cholesterolMgPer100g,
@@ -860,15 +1608,71 @@ function sanitizeForExtendedRuleMatching(text: string, mode: 'eggs' | 'tree_nuts
   return cleaned;
 }
 
-function findMatchingTokens(tokens: string[], terms: string[], mode: 'eggs' | 'tree_nuts' | 'general' = 'general'): string[] {
+function hasTermMatchWithInflection(cleanedText: string, term: string): boolean {
+  const lower = term.trim().toLowerCase();
+  if (!lower) return false;
+  if (hasWordMatch(cleanedText, lower)) return true;
+  if (!lower.includes(' ') && lower.length >= 4) {
+    const termSing = singularizeFoodWord(lower);
+    if (termSing !== lower && hasWordMatch(cleanedText, termSing)) return true;
+    const words = cleanedText.split(/[^a-z0-9]+/).filter((w) => w.length >= 4);
+    for (const w of words) {
+      if (singularizeFoodWord(w) === termSing) return true;
+    }
+  }
+  return false;
+}
+
+function findMatchingTokens(
+  tokens: string[],
+  terms: string[],
+  mode: 'eggs' | 'tree_nuts' | 'general' = 'general',
+  allowInflection = false
+): string[] {
   const matched: string[] = [];
   for (const token of tokens) {
     const cleaned = sanitizeForExtendedRuleMatching(token, mode);
-    if (terms.some((term) => hasWordMatch(cleaned, term))) {
+    if (
+      terms.some((term) =>
+        allowInflection ? hasTermMatchWithInflection(cleaned, term) : hasWordMatch(cleaned, term)
+      )
+    ) {
       matched.push(token);
     }
   }
   return dedupePreserveOrder(matched);
+}
+
+function inferProductCategoryTags(
+  productName?: string,
+  productCategories?: string[],
+  offCategories?: string[]
+): string[] {
+  const tags: string[] = [];
+  const pushClean = (raw: string) => {
+    const cleaned = raw.replace(/^[a-z]{2}:/i, '').replace(/[-_]+/g, ' ').trim();
+    if (cleaned.length >= 2) tags.push(cleaned);
+  };
+  for (const c of productCategories ?? []) pushClean(c);
+  for (const c of offCategories ?? []) pushClean(c);
+
+  const nameLower = (productName ?? '').toLowerCase();
+  if (/\b(?:pickles?|pickled|achaar|achar|uppinakayi|oorugai)\b/i.test(nameLower)) {
+    tags.push('Pickle');
+  }
+  return dedupePreserveOrder(tags);
+}
+
+function findFirstTermMatch(
+  text: string,
+  terms: string[],
+  mode: 'eggs' | 'tree_nuts' | 'general' = 'general'
+): string | null {
+  const cleaned = sanitizeForExtendedRuleMatching(text, mode);
+  for (const term of terms) {
+    if (hasTermMatchWithInflection(cleaned, term)) return term;
+  }
+  return null;
 }
 
 function getLabelNutrientValue(label: ExtractedLabel, nutrient: NutrientMetricKey): number | undefined {
@@ -895,7 +1699,24 @@ export function evaluateNutritionalBenefits(
   ocrConfidence?: number
 ): NutritionalBenefitsReport {
   const dataReliable = ocrConfidence === undefined || ocrConfidence >= 55;
+  const basis: 'per_100g' | 'per_serving' | 'unknown' = label.nutritionBasis ?? 'unknown';
   const items: NutritionalBenefitItem[] = [];
+
+  // Never apply per-100g benefit thresholds to per-serving or unverified-basis values.
+  if (basis !== 'per_100g') {
+    const missingOrUnreliableNoteKey = !dataReliable
+      ? 'results.nutritionalBenefits.lowClarityLimitation'
+      : basis === 'per_serving'
+        ? 'results.nutritionalBenefits.perServingNotScored'
+        : 'results.nutritionalBenefits.basisUnclearLimitation';
+    return {
+      items: [],
+      basis,
+      ...(label.servingSizeText ? { servingSizeText: label.servingSizeText } : {}),
+      dataReliable,
+      missingOrUnreliableNoteKey,
+    };
+  }
 
   const classifyTier = (val: number, richThreshold: number, sourceThreshold: number): NutritionalBenefitTier =>
     val >= richThreshold ? 'rich' : val >= sourceThreshold ? 'source' : 'present';
@@ -963,13 +1784,25 @@ export function evaluateNutritionalBenefits(
 
   return {
     items,
+    basis,
     ...(label.servingSizeText ? { servingSizeText: label.servingSizeText } : {}),
     dataReliable,
     ...(missingOrUnreliableNoteKey ? { missingOrUnreliableNoteKey } : {}),
   };
 }
 
-export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: number): { findings: Finding[]; verdict: Verdict } {
+export interface AssessContext {
+  productName?: string;
+  productCategories?: string[];
+  offCategories?: string[];
+}
+
+export function assess(
+  label: ExtractedLabel,
+  profile: Profile,
+  ocrConfidence?: number,
+  context?: AssessContext
+): { findings: Finding[]; verdict: Verdict } {
   const findings: Finding[] = [];
   const effectiveDiets = getEffectiveDiets(profile);
   const effectiveHealth = getEffectiveHealthConditions(profile);
@@ -1490,21 +2323,31 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
     }
   }
 
-  // 5. Unlimited Custom Profile Entries (Allergies, Diets, Health Focus)
+  // 5. Unlimited Custom Profile Entries (Allergies, Diets, Foods to avoid, Health Focus)
+  const effectiveProductName = context?.productName?.trim() || '';
+  const effectiveCategoryTags = inferProductCategoryTags(
+    effectiveProductName,
+    [
+      ...(context?.productCategories ?? []),
+      ...(label.productCategory ? [label.productCategory] : []),
+    ],
+    context?.offCategories
+  );
+
   for (const entry of customEntries) {
     const inferred = inferCustomEntryRules(entry);
     const isAllergyCategory = entry.category === 'allergy';
     const classificationForEntry: FindingClassification =
       entry.category === 'allergy'
         ? 'allergy_match'
-        : entry.category === 'diet'
+        : entry.category === 'diet' || entry.category === 'food_avoid'
           ? 'dietary_conflict'
           : 'health_nutrition_concern';
 
     if (inferred.avoidTerms.length > 0) {
-      const avoidDeclared = findMatchingTokens(declaredTokens, inferred.avoidTerms, inferred.matchMode);
-      const avoidIngredients = findMatchingTokens(label.ingredients, inferred.avoidTerms, inferred.matchMode);
-      const avoidMay = findMatchingTokens(mayTokens, inferred.avoidTerms, inferred.matchMode);
+      const avoidDeclared = findMatchingTokens(declaredTokens, inferred.avoidTerms, inferred.matchMode, true);
+      const avoidIngredients = findMatchingTokens(label.ingredients, inferred.avoidTerms, inferred.matchMode, true);
+      const avoidMay = findMatchingTokens(mayTokens, inferred.avoidTerms, inferred.matchMode, true);
 
       if (avoidDeclared.length > 0 || avoidIngredients.length > 0) {
         const matchedItems = dedupePreserveOrder([...avoidDeclared, ...avoidIngredients]).slice(0, 5).join(', ');
@@ -1549,6 +2392,48 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
             }
           )
         );
+      } else {
+        // Independently evaluate product name and category against custom food restrictions
+        // (distinct from ingredient-confirmed medical allergen matches).
+        const nameMatchTerm = effectiveProductName
+          ? findFirstTermMatch(effectiveProductName, inferred.avoidTerms, inferred.matchMode)
+          : null;
+        const matchedCategoryTag = !nameMatchTerm
+          ? effectiveCategoryTags.find((tag) => findFirstTermMatch(tag, inferred.avoidTerms, inferred.matchMode) !== null)
+          : undefined;
+        const categoryMatchTerm = matchedCategoryTag
+          ? findFirstTermMatch(matchedCategoryTag, inferred.avoidTerms, inferred.matchMode)
+          : null;
+
+        if (nameMatchTerm || categoryMatchTerm) {
+          const evSource: FindingEvidenceSource = nameMatchTerm ? 'product_name' : 'product_category';
+          const matchedText = nameMatchTerm ? effectiveProductName : (matchedCategoryTag ?? '');
+          const matchedTerm = nameMatchTerm ?? categoryMatchTerm ?? '';
+          const sourceLabel = evSource === 'product_name' ? 'product name' : 'product category';
+          findings.push(
+            f(
+              'caution',
+              `${entry.name}: matched ${sourceLabel} (${matchedText})`,
+              `This ${sourceLabel} ("${matchedText}") matches your custom preference "${entry.name}" (term: "${matchedTerm}"). Individual ingredients were not flagged as allergens.`,
+              'finding.custom_product_match',
+              {
+                name: entry.name,
+                match: matchedTerm,
+                matchedText,
+                source: evSource,
+                category: entry.category,
+              },
+              {
+                classification: 'dietary_conflict',
+                responsibleItem: matchedText,
+                evidence: matchedText,
+                evidenceSource: evSource,
+                ruleName: entry.name,
+                customEntryId: entry.id,
+              }
+            )
+          );
+        }
       }
     }
 
@@ -1681,7 +2566,9 @@ export function assess(label: ExtractedLabel, profile: Profile, ocrConfidence?: 
     if (key === 'ingredients' && label.ingredients.length === 0) return false;
     if (key === 'additives' && label.additivesReliable === false) return false;
     if (key === 'expiry' && (label.expiry.status === 'unknown' || label.expiry.status === 'uncertain')) return false;
-    return key !== 'productname';
+    // Non-safety pack details must never downgrade a Safe product verdict to Caution
+    if (key === 'productname' || key === 'mrp' || key === 'manufacturingdate' || key === 'shelflife') return false;
+    return true;
   });
   if (remainingUnreadable.length > 0) {
     findings.push(
@@ -1793,75 +2680,226 @@ export function buildExtractedFromVision(vision: VisionExtraction): ExtractedLab
   ]
     .filter(Boolean)
     .join('\n');
-  const additives = extractAdditives(additiveSourceText);
-  const seenAdditives = new Set(additives.map((a) => a.name.toLowerCase()));
+  const visionMappedAdditives: Additive[] = [];
   for (const va of vision.additives) {
     const label = (va.name || va.code).trim();
     const code = (va.code || va.name.split(' ')[0]).trim().toUpperCase();
     if (!label) continue;
-    const alreadyPresent = [...seenAdditives].some(
-      (s) => s.includes(label.toLowerCase()) || (code.length >= 3 && s.includes(code.toLowerCase()))
+    const dictEntry = lookupAdditiveByCode(code) ?? lookupAdditiveByCode(label);
+    visionMappedAdditives.push(
+      dictEntry
+        ? {
+            code: dictEntry.eNumber,
+            ins: dictEntry.ins,
+            commonName: dictEntry.commonName,
+            name: `${dictEntry.eNumber} ${dictEntry.commonName}`,
+            functionClass: dictEntry.function,
+            source: dictEntry.source,
+            note: dictEntry.note,
+            concern: dictEntry.concern,
+            relatedAllergen: dictEntry.relatedAllergen,
+          }
+        : {
+            code,
+            ...(extractCanonicalAdditiveNumber(code) ? { ins: extractCanonicalAdditiveNumber(code)!.toUpperCase() } : {}),
+            name: label,
+            note: 'Detected on label',
+            concern: false,
+          }
     );
-    if (!alreadyPresent && additives.length < 14) {
-      const dictEntry = lookupAdditiveByCode(code) ?? lookupAdditiveByCode(label);
-      additives.push(
-        dictEntry
-          ? {
-              code: dictEntry.eNumber,
-              ins: dictEntry.ins,
-              commonName: dictEntry.commonName,
-              name: `${dictEntry.eNumber} ${dictEntry.commonName}`,
-              functionClass: dictEntry.function,
-              source: dictEntry.source,
-              note: dictEntry.note,
-              concern: dictEntry.concern,
-              relatedAllergen: dictEntry.relatedAllergen,
-            }
-          : {
-              code,
-              name: label,
-              note: 'Detected on label',
-              concern: false,
-            }
-      );
-      seenAdditives.add(label.toLowerCase());
-    }
   }
+  const additives = dedupeAdditives([
+    ...extractAdditives(additiveSourceText),
+    ...visionMappedAdditives,
+  ]).slice(0, 14);
+
+  // Validate Gemini manufacturing date against raw OCR evidence and non-date exclusions
+  const resolvedVisionMfg = resolveVisionManufacturingDate({
+    mfgText: vision.manufacturingDateText,
+    mfgIso: vision.manufacturingDateIso,
+    mfgKind: vision.manufacturingDateKind,
+    rawText,
+  });
 
   const expiry = resolveVisionExpiry({
     expiryText: vision.expiryText,
     expiryIso: vision.expiryIso,
     rawText,
+    manufacturingDate:
+      resolvedVisionMfg?.iso && resolvedVisionMfg.status !== 'uncertain'
+        ? resolvedVisionMfg
+        : undefined,
   });
 
   const nutritionFallback = extractNutrition(normalized);
-  const sugarPer100g = vision.sugarPer100g !== null ? vision.sugarPer100g : nutritionFallback.sugar;
-  const sodiumMgPer100g =
-    vision.sodiumMgPer100g !== null
-      ? vision.sodiumMgPer100g
-      : vision.saltGPer100g !== null
-        ? vision.saltGPer100g * 400
-        : nutritionFallback.sodiumMg;
-  const saturatedFatPer100g =
-    typeof vision.saturatedFatPer100g === 'number' ? vision.saturatedFatPer100g : nutritionFallback.saturatedFat;
-  const transFatPer100g =
-    typeof vision.transFatPer100g === 'number' && Number.isFinite(vision.transFatPer100g) && vision.transFatPer100g >= 0
-      ? vision.transFatPer100g
-      : nutritionFallback.transFat;
-  const cholesterolMgPer100g =
-    typeof vision.cholesterolMgPer100g === 'number' ? vision.cholesterolMgPer100g : nutritionFallback.cholesterolMg;
-  const caloriesKcalPer100g =
-    typeof vision.caloriesKcalPer100g === 'number' ? vision.caloriesKcalPer100g : nutritionFallback.caloriesKcal;
-  const proteinPer100g =
-    typeof vision.proteinPer100g === 'number' ? vision.proteinPer100g : nutritionFallback.protein;
-  const fibrePer100g =
-    typeof vision.fibrePer100g === 'number' ? vision.fibrePer100g : nutritionFallback.fibre;
-  const calciumMgPer100g =
-    typeof vision.calciumMgPer100g === 'number' ? vision.calciumMgPer100g : nutritionFallback.calciumMg;
-  const ironMgPer100g =
-    typeof vision.ironMgPer100g === 'number' ? vision.ironMgPer100g : nutritionFallback.ironMg;
-  const potassiumMgPer100g =
-    typeof vision.potassiumMgPer100g === 'number' ? vision.potassiumMgPer100g : nutritionFallback.potassiumMg;
+  const visionRows = Array.isArray(vision.nutritionRows) ? vision.nutritionRows : [];
+  const visionColumns = Array.isArray(vision.nutritionColumns)
+    ? vision.nutritionColumns.map((c) => String(c).trim()).filter(Boolean)
+    : [];
+
+  // Reconcile structured multi-column rows from Vision without mixing columns or bases.
+  const visionRowPer100: NutritionValuesSnapshot = {};
+  const visionRowPerServing: NutritionValuesSnapshot = {};
+  const visionRowPercentRda: Record<string, number> = {};
+  for (const row of visionRows) {
+    const key = mapNutrientLabelToKey(row.label);
+    const unit = row.unit?.toLowerCase() ?? extractUnitFromRowLabel(row.label);
+    const scaleValue = (val: number): number => {
+      if (key === 'sodiumMg' || key === 'cholesterolMg' || key === 'calciumMg' || key === 'potassiumMg') {
+        return unit === 'g' ? val * 1000 : val;
+      }
+      if (key === 'ironMg') {
+        if (unit === 'g') return val * 1000;
+        if (unit === 'mcg') return val * 0.001;
+      }
+      return val;
+    };
+    if (key && typeof row.per100g === 'number' && Number.isFinite(row.per100g) && row.per100g >= 0 && unit !== '%') {
+      visionRowPer100[key] = scaleValue(row.per100g);
+    }
+    if (key && typeof row.perServing === 'number' && Number.isFinite(row.perServing) && row.perServing >= 0 && unit !== '%') {
+      visionRowPerServing[key] = scaleValue(row.perServing);
+    }
+    if (typeof row.percentRda === 'number' && Number.isFinite(row.percentRda) && row.percentRda >= 0) {
+      const rdaKey = key ?? row.label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+      if (rdaKey) visionRowPercentRda[rdaKey] = row.percentRda;
+    }
+  }
+  const hasVisionRow100 = hasSnapshotValues(visionRowPer100);
+  const hasVisionRowServing = hasSnapshotValues(visionRowPerServing);
+
+  const visionBasisRaw =
+    vision.nutritionBasis === 'per_100g' || vision.nutritionBasis === 'per_serving' || vision.nutritionBasis === 'unknown'
+      ? vision.nutritionBasis
+      : undefined;
+  const effectiveVisionBasis = hasVisionRow100 ? 'per_100g' : visionBasisRaw;
+  const fallbackSafe =
+    !nutritionFallback.tableAmbiguous &&
+    !nutritionFallback.columnMajor &&
+    (!effectiveVisionBasis ||
+      effectiveVisionBasis === 'unknown' ||
+      nutritionFallback.nutritionBasis === 'unknown' ||
+      effectiveVisionBasis === nutritionFallback.nutritionBasis);
+  const isPerServingOnly =
+    !hasVisionRow100 &&
+    (effectiveVisionBasis === 'per_serving' ||
+      (!effectiveVisionBasis && nutritionFallback.nutritionBasis === 'per_serving'));
+
+  const pickVisionNum = (val: unknown): number | undefined =>
+    typeof val === 'number' && Number.isFinite(val) && val >= 0 ? val : undefined;
+
+  const visionScalarSnapshot: NutritionValuesSnapshot = {
+    totalSugar: pickVisionNum(vision.totalSugarPer100g) ?? pickVisionNum(vision.sugarPer100g),
+    addedSugar: pickVisionNum(vision.addedSugarPer100g),
+    sodiumMg: pickVisionNum(vision.sodiumMgPer100g),
+    saltG: pickVisionNum(vision.saltGPer100g),
+    saturatedFat: pickVisionNum(vision.saturatedFatPer100g),
+    transFat: pickVisionNum(vision.transFatPer100g),
+    cholesterolMg: pickVisionNum(vision.cholesterolMgPer100g),
+    caloriesKcal: pickVisionNum(vision.caloriesKcalPer100g),
+    protein: pickVisionNum(vision.proteinPer100g),
+    fibre: pickVisionNum(vision.fibrePer100g),
+    calciumMg: pickVisionNum(vision.calciumMgPer100g),
+    ironMg: pickVisionNum(vision.ironMgPer100g),
+    potassiumMg: pickVisionNum(vision.potassiumMgPer100g),
+  };
+
+  let nutritionPerServing: NutritionValuesSnapshot | undefined;
+  if (hasVisionRowServing) {
+    nutritionPerServing = sanitizeSnapshot(visionRowPerServing).snapshot;
+  } else if (isPerServingOnly && hasSnapshotValues(visionScalarSnapshot)) {
+    nutritionPerServing = sanitizeSnapshot(visionScalarSnapshot).snapshot;
+  } else if (fallbackSafe && nutritionFallback.nutritionPerServing) {
+    nutritionPerServing = nutritionFallback.nutritionPerServing;
+  }
+
+  const nutritionPercentRda: Record<string, number> | undefined =
+    Object.keys(visionRowPercentRda).length > 0
+      ? visionRowPercentRda
+      : fallbackSafe
+        ? nutritionFallback.nutritionPercentRda
+        : undefined;
+
+  const nutritionColumns =
+    visionColumns.length > 0
+      ? visionColumns
+      : visionRows.length === 0 && fallbackSafe
+        ? nutritionFallback.nutritionColumns
+        : undefined;
+  const nutritionRows =
+    visionRows.length > 0
+      ? visionRows
+      : fallbackSafe
+        ? nutritionFallback.nutritionRows
+        : undefined;
+
+  // Never allow per-serving-only values or conflicting/ambiguous table fallbacks into *Per100g fields.
+  const canFillFromFallback100 =
+    fallbackSafe && !isPerServingOnly && nutritionFallback.nutritionBasis !== 'per_serving';
+
+  const pick100 = (
+    rowVal: number | undefined,
+    scalarVal: number | undefined,
+    fallbackVal: number | undefined
+  ): number | undefined => {
+    if (isPerServingOnly) return undefined;
+    if (rowVal !== undefined) return rowVal;
+    if (scalarVal !== undefined) return scalarVal;
+    if (canFillFromFallback100 && fallbackVal !== undefined) return fallbackVal;
+    return undefined;
+  };
+
+  const clean100 = sanitizeSnapshot({
+    totalSugar: pick100(visionRowPer100.totalSugar, visionScalarSnapshot.totalSugar, nutritionFallback.totalSugar),
+    addedSugar: pick100(visionRowPer100.addedSugar, visionScalarSnapshot.addedSugar, nutritionFallback.addedSugar),
+    sodiumMg: pick100(visionRowPer100.sodiumMg, visionScalarSnapshot.sodiumMg, nutritionFallback.sodiumMg),
+    saltG: pick100(visionRowPer100.saltG, visionScalarSnapshot.saltG, nutritionFallback.saltG),
+    saturatedFat: pick100(visionRowPer100.saturatedFat, visionScalarSnapshot.saturatedFat, nutritionFallback.saturatedFat),
+    transFat: pick100(visionRowPer100.transFat, visionScalarSnapshot.transFat, nutritionFallback.transFat),
+    cholesterolMg: pick100(visionRowPer100.cholesterolMg, visionScalarSnapshot.cholesterolMg, nutritionFallback.cholesterolMg),
+    caloriesKcal: pick100(visionRowPer100.caloriesKcal, visionScalarSnapshot.caloriesKcal, nutritionFallback.caloriesKcal),
+    protein: pick100(visionRowPer100.protein, visionScalarSnapshot.protein, nutritionFallback.protein),
+    fibre: pick100(visionRowPer100.fibre, visionScalarSnapshot.fibre, nutritionFallback.fibre),
+    calciumMg: pick100(visionRowPer100.calciumMg, visionScalarSnapshot.calciumMg, nutritionFallback.calciumMg),
+    ironMg: pick100(visionRowPer100.ironMg, visionScalarSnapshot.ironMg, nutritionFallback.ironMg),
+    potassiumMg: pick100(visionRowPer100.potassiumMg, visionScalarSnapshot.potassiumMg, nutritionFallback.potassiumMg),
+  });
+
+  const visionSugarMismatch = clean100.sugarMismatch;
+  const totalSugarPer100g = clean100.snapshot.totalSugar;
+  const addedSugarPer100g = clean100.snapshot.addedSugar;
+  const sugarPer100g = totalSugarPer100g;
+  const saltGPer100g = clean100.snapshot.saltG;
+  const sodiumMgPer100g = clean100.snapshot.sodiumMg;
+  const sodiumSource = clean100.sodiumSource;
+
+  const nutritionBasis: ExtractedLabel['nutritionBasis'] = isPerServingOnly
+    ? 'per_serving'
+    : effectiveVisionBasis && effectiveVisionBasis !== 'unknown'
+      ? effectiveVisionBasis
+      : nutritionFallback.nutritionBasis !== 'unknown'
+        ? nutritionFallback.nutritionBasis
+        : effectiveVisionBasis;
+  const nutritionBasisNote =
+    (typeof vision.nutritionBasisNote === 'string' && vision.nutritionBasisNote.trim()
+      ? vision.nutritionBasisNote.trim()
+      : undefined) ??
+    (nutritionBasis === 'per_serving'
+      ? nutritionFallback.nutritionBasisNote ??
+        'Label nutrition values appear to be stated per serving rather than per 100 g.'
+      : !fallbackSafe && nutritionFallback.nutritionBasisNote
+        ? nutritionFallback.nutritionBasisNote
+        : undefined);
+
+  const saturatedFatPer100g = clean100.snapshot.saturatedFat;
+  const transFatPer100g = clean100.snapshot.transFat;
+  const cholesterolMgPer100g = clean100.snapshot.cholesterolMg;
+  const caloriesKcalPer100g = clean100.snapshot.caloriesKcal;
+  const proteinPer100g = clean100.snapshot.protein;
+  const fibrePer100g = clean100.snapshot.fibre;
+  const calciumMgPer100g = clean100.snapshot.calciumMg;
+  const ironMgPer100g = clean100.snapshot.ironMg;
+  const potassiumMgPer100g = clean100.snapshot.potassiumMg;
   const servingSizeText =
     typeof vision.servingSizeText === 'string' && vision.servingSizeText.trim()
       ? vision.servingSizeText.trim()
@@ -1877,16 +2915,68 @@ export function buildExtractedFromVision(vision: VisionExtraction): ExtractedLab
   ]);
 
   const warnings: string[] = [];
-  if (sugarPer100g === undefined && HIGH_SUGAR_TERMS.some((t) => lower.includes(t) || ingredients.some((i) => i.toLowerCase().includes(t)))) {
+  if (visionSugarMismatch || nutritionFallback.sugarMismatch) {
+    warnings.push('Added sugars exceeded total sugars on the label; verify the nutrition table on the physical pack.');
+  } else if (sugarPer100g === undefined && !isPerServingOnly && HIGH_SUGAR_TERMS.some((t) => lower.includes(t) || ingredients.some((i) => i.toLowerCase().includes(t)))) {
     warnings.push('Contains multiple sugar sources, but no clear sugar value was found on the label.');
   }
-  if (sodiumMgPer100g === undefined && SODIUM_TERMS.some((t) => lower.includes(t) || ingredients.some((i) => i.toLowerCase().includes(t)))) {
+  if (sodiumMgPer100g === undefined && !isPerServingOnly && SODIUM_TERMS.some((t) => lower.includes(t) || ingredients.some((i) => i.toLowerCase().includes(t)))) {
     warnings.push('Contains salt or sodium sources, but no clear value was found on the label.');
   }
+
+  const rawMrp =
+    typeof vision.mrpText === 'string' && vision.mrpText.trim()
+      ? parseMrp(`MRP ${vision.mrpText.trim()}`) ?? {
+          text: vision.mrpText.trim(),
+          ...(typeof vision.mrpAmount === 'number' && Number.isFinite(vision.mrpAmount) && vision.mrpAmount > 0 && vision.mrpAmount <= 50000
+            ? { amount: vision.mrpAmount, currency: 'INR' }
+            : {}),
+        }
+      : typeof vision.mrpAmount === 'number' && Number.isFinite(vision.mrpAmount) && vision.mrpAmount > 0 && vision.mrpAmount <= 50000
+        ? {
+            text: `₹${Number.isInteger(vision.mrpAmount) ? String(vision.mrpAmount) : vision.mrpAmount.toFixed(2)}`,
+            amount: vision.mrpAmount,
+            currency: 'INR',
+          }
+        : undefined;
+  const mrp = rawMrp ?? parseMrp(rawText);
+
+  const manufacturingDate =
+    resolvedVisionMfg ??
+    extractManufacturingDate(expiry.candidates);
+
+  const visionShelfLife =
+    typeof vision.shelfLifeText === 'string' && vision.shelfLifeText.trim()
+      ? vision.shelfLifeText.trim()
+      : undefined;
+  const printedShelfLife = visionShelfLife ?? parseShelfLife(rawText);
+  const calcShelfLife = printedShelfLife
+    ? undefined
+    : calculateShelfLifeFromDates(manufacturingDate, expiry);
+  const shelfLife = printedShelfLife ?? calcShelfLife?.text;
+  const shelfLifeSource: ExtractedLabel['shelfLifeSource'] = printedShelfLife
+    ? 'printed'
+    : calcShelfLife
+      ? 'calculated'
+      : undefined;
+  const shelfLifeBasis = calcShelfLife?.basis;
+  const productCategory =
+    typeof vision.productCategory === 'string' && vision.productCategory.trim()
+      ? vision.productCategory.trim()
+      : undefined;
 
   const unreadableSet = new Set(vision.unreadableFields.map((s) => s.trim()).filter(Boolean));
   if (ingredients.length === 0) unreadableSet.add('ingredients');
   if (expiry.status === 'unknown') unreadableSet.add('expiry');
+  // Remove any field that was actually extracted so it is never falsely shown as unreadable
+  for (const existing of Array.from(unreadableSet)) {
+    const k = existing.toLowerCase();
+    if (k === 'mrp' && mrp) unreadableSet.delete(existing);
+    if (k === 'manufacturingdate' && manufacturingDate && manufacturingDate.status !== 'uncertain') {
+      unreadableSet.delete(existing);
+    }
+    if (k === 'shelflife' && shelfLife) unreadableSet.delete(existing);
+  }
 
   const additivesReliable = vision.confidence >= 60 && !unreadableSet.has('additives');
   const unreadableFields = Array.from(unreadableSet);
@@ -1898,10 +2988,6 @@ export function buildExtractedFromVision(vision: VisionExtraction): ExtractedLab
     ocrConfidence: vision.confidence,
     unreadableFields,
   });
-
-  const mrp = parseMrp(rawText);
-  const manufacturingDate = extractManufacturingDate(expiry.candidates);
-  const shelfLife = parseShelfLife(rawText);
 
   return {
     ingredients,
@@ -1916,8 +3002,21 @@ export function buildExtractedFromVision(vision: VisionExtraction): ExtractedLab
     mrp,
     manufacturingDate,
     shelfLife,
+    ...(shelfLifeSource ? { shelfLifeSource } : {}),
+    ...(shelfLifeBasis ? { shelfLifeBasis } : {}),
+    ...(productCategory ? { productCategory } : {}),
     sugarPer100g,
+    ...(totalSugarPer100g !== undefined ? { totalSugarPer100g } : {}),
+    ...(addedSugarPer100g !== undefined ? { addedSugarPer100g } : {}),
     sodiumMgPer100g,
+    ...(saltGPer100g !== undefined ? { saltGPer100g } : {}),
+    ...(sodiumSource ? { sodiumSource } : {}),
+    ...(nutritionBasis ? { nutritionBasis } : {}),
+    ...(nutritionBasisNote ? { nutritionBasisNote } : {}),
+    ...(nutritionColumns && nutritionColumns.length > 0 ? { nutritionColumns } : {}),
+    ...(nutritionRows && nutritionRows.length > 0 ? { nutritionRows } : {}),
+    ...(nutritionPerServing ? { nutritionPerServing } : {}),
+    ...(nutritionPercentRda ? { nutritionPercentRda } : {}),
     saturatedFatPer100g,
     transFatPer100g,
     cholesterolMgPer100g,
@@ -1951,15 +3050,25 @@ export function createVisionScanResult(opts: {
   profile: Profile;
   thumbUrls?: string[];
   photoCount?: number;
+  productNameOverride?: string;
+  productCategories?: string[];
 }): ScanResult {
   const extracted = buildExtractedFromVision(opts.vision);
-  const { findings, verdict } = assess(extracted, opts.profile, opts.vision.confidence);
-  const nutritionalBenefits = evaluateNutritionalBenefits(extracted, opts.vision.confidence);
   const rawText = opts.vision.rawText.trim() || 'No readable text extracted from the submitted photographs.';
+  const productName =
+    opts.productNameOverride?.trim() ||
+    opts.vision.productName ||
+    guessProductName(rawText, 'Scanned product');
+  const { findings, verdict } = assess(extracted, opts.profile, opts.vision.confidence, {
+    productName,
+    productCategories:
+      opts.productCategories ?? (extracted.productCategory ? [extracted.productCategory] : undefined),
+  });
+  const nutritionalBenefits = evaluateNutritionalBenefits(extracted, opts.vision.confidence);
   return {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
     createdAt: new Date().toISOString(),
-    productName: opts.vision.productName ?? guessProductName(rawText, 'Scanned product'),
+    productName,
     source: 'gemini',
     ocrConfidence: opts.vision.confidence,
     rawText,
@@ -1988,6 +3097,8 @@ export function createScanResult(opts: {
   fallbackReason?: string;
   profile: Profile;
   fallbackName?: string;
+  productNameOverride?: string;
+  productCategories?: string[];
 }): ScanResult {
   const extracted =
     opts.photoSegments && opts.photoSegments.length > 0
@@ -2008,12 +3119,19 @@ export function createScanResult(opts: {
     }
   }
   const effectiveConfidence = opts.source === 'ocr' ? opts.confidence : undefined;
-  const { findings, verdict } = assess(extracted, opts.profile, effectiveConfidence);
+  const productName =
+    opts.productNameOverride?.trim() ||
+    guessProductName(opts.rawText, opts.fallbackName ?? 'Scanned product');
+  const { findings, verdict } = assess(extracted, opts.profile, effectiveConfidence, {
+    productName,
+    productCategories:
+      opts.productCategories ?? (extracted.productCategory ? [extracted.productCategory] : undefined),
+  });
   const nutritionalBenefits = evaluateNutritionalBenefits(extracted, effectiveConfidence);
   return {
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7),
     createdAt: new Date().toISOString(),
-    productName: guessProductName(opts.rawText, opts.fallbackName ?? 'Scanned product'),
+    productName,
     source: opts.source,
     ocrConfidence: opts.confidence,
     rawText: opts.rawText,

@@ -28,6 +28,7 @@ import { SyncStatusBadge } from '@/components/ConnectionBanner';
 import { getLanguageOption } from '@/i18n/languages';
 import {
   createScanResult,
+  dedupeAdditives,
   evaluateNutritionalBenefits,
   summarizeAllergens,
   type AllergenClassification,
@@ -326,9 +327,10 @@ export default function ResultsScreen({
   const benefitsReport =
     result.nutritionalBenefits ??
     evaluateNutritionalBenefits(result.extracted, result.ocrConfidence);
+  const displayedAdditives = dedupeAdditives(result.extracted.additives);
   const selectedAdditive: Additive | null =
-    selectedAdditiveIdx !== null && result.extracted.additives[selectedAdditiveIdx]
-      ? result.extracted.additives[selectedAdditiveIdx]
+    selectedAdditiveIdx !== null && displayedAdditives[selectedAdditiveIdx]
+      ? displayedAdditives[selectedAdditiveIdx]
       : null;
 
   const sourceLabel =
@@ -430,6 +432,10 @@ export default function ResultsScreen({
       fallbackReason: result.fallbackReason,
       profile,
       fallbackName: editedName.trim() || result.productName,
+      productNameOverride: editedName.trim() || result.productName,
+      productCategories: result.extracted.productCategory
+        ? [result.extracted.productCategory]
+        : result.openFoodFacts?.categories,
     });
     const updated: ScanResult = {
       ...reanalyzed,
@@ -645,80 +651,150 @@ export default function ResultsScreen({
             <div className="flex items-start gap-3 rounded-xl border border-[#E3E7E1] bg-[#FAF9F6] p-4">
               <CircleDot className="mt-0.5 h-5 w-5 shrink-0 text-[#3B5E4C]" />
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-[#1B2420]">{t('results.nutrition.title')}</p>
-                <p className="mt-0.5 text-sm text-[#2F3E37] tabular-nums">
-                  {result.extracted.sugarPer100g !== undefined
-                    ? t('results.nutrition.sugarValue', { value: result.extracted.sugarPer100g })
-                    : t('results.nutrition.sugarMissing')}
-                  <span aria-hidden="true"> · </span>
-                  {result.extracted.sodiumMgPer100g !== undefined
-                    ? t('results.nutrition.sodiumValue', { value: Math.round(result.extracted.sodiumMgPer100g) })
-                    : t('results.nutrition.sodiumMissing')}
-                </p>
-                {result.extracted.servingSizeText && (
-                  <p className="mt-1 text-xs font-medium text-[#526058]">
-                    {t('results.nutritionalBenefits.servingContext', {
-                      serving: result.extracted.servingSizeText,
-                    })}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-sm font-bold text-[#1B2420]">
+                    {result.extracted.nutritionBasis === 'per_100g'
+                      ? t('results.nutrition.titlePer100g')
+                      : result.extracted.nutritionBasis === 'per_serving'
+                        ? t('results.nutrition.titlePerServing')
+                        : t('results.nutrition.titleUnclear')}
                   </p>
-                )}
-                {(result.extracted.saturatedFatPer100g !== undefined ||
-                  result.extracted.transFatPer100g !== undefined ||
-                  result.extracted.cholesterolMgPer100g !== undefined ||
-                  result.extracted.caloriesKcalPer100g !== undefined ||
-                  result.extracted.proteinPer100g !== undefined ||
-                  result.extracted.fibrePer100g !== undefined ||
-                  result.extracted.calciumMgPer100g !== undefined ||
-                  result.extracted.ironMgPer100g !== undefined ||
-                  result.extracted.potassiumMgPer100g !== undefined) && (
-                  <div className="mt-2 flex flex-wrap gap-1.5 text-xs text-[#2F3E37] tabular-nums">
-                    {result.extracted.saturatedFatPer100g !== undefined && (
-                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
-                        {t('profileBuilder.nutrients.saturated_fat.label')}: {result.extracted.saturatedFatPer100g} g
-                      </span>
-                    )}
-                    {result.extracted.transFatPer100g !== undefined && (
-                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
-                        {t('openFoodFacts.metrics.trans_fat')}: {result.extracted.transFatPer100g} g
-                      </span>
-                    )}
-                    {result.extracted.cholesterolMgPer100g !== undefined && (
-                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
-                        {t('profileBuilder.nutrients.cholesterol.label')}: {Math.round(result.extracted.cholesterolMgPer100g)} mg
-                      </span>
-                    )}
-                    {result.extracted.caloriesKcalPer100g !== undefined && (
-                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
-                        {t('profileBuilder.nutrients.calories.label')}: {Math.round(result.extracted.caloriesKcalPer100g)} kcal
-                      </span>
-                    )}
-                    {result.extracted.proteinPer100g !== undefined && (
-                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
-                        {t('profileBuilder.nutrients.protein.label')}: {result.extracted.proteinPer100g} g
-                      </span>
-                    )}
-                    {result.extracted.fibrePer100g !== undefined && (
-                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
-                        {t('profileBuilder.nutrients.fibre.label')}: {result.extracted.fibrePer100g} g
-                      </span>
-                    )}
-                    {result.extracted.calciumMgPer100g !== undefined && (
-                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
-                        {t('results.nutritionalBenefits.nutrientLabels.calcium')}: {Math.round(result.extracted.calciumMgPer100g)} mg
-                      </span>
-                    )}
-                    {result.extracted.ironMgPer100g !== undefined && (
-                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
-                        {t('results.nutritionalBenefits.nutrientLabels.iron')}: {result.extracted.ironMgPer100g} mg
-                      </span>
-                    )}
-                    {result.extracted.potassiumMgPer100g !== undefined && (
-                      <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
-                        {t('results.nutritionalBenefits.nutrientLabels.potassium')}: {Math.round(result.extracted.potassiumMgPer100g)} mg
-                      </span>
-                    )}
-                  </div>
-                )}
+                  {result.extracted.nutritionBasis === 'per_100g' && (
+                    <span className="rounded-md border border-[#C5DACA] bg-[#EEF5F0] px-2 py-0.5 text-[11px] font-semibold text-[#1E4D3B]">
+                      {t('results.nutrition.basisPer100g')}
+                    </span>
+                  )}
+                  {result.extracted.nutritionBasis === 'per_serving' && (
+                    <span className="rounded-md border border-[#F0D9B5] bg-[#FEF6E7] px-2 py-0.5 text-[11px] font-semibold text-[#8A5A10]">
+                      {t('results.nutrition.basisPerServing')}
+                    </span>
+                  )}
+                  {(!result.extracted.nutritionBasis || result.extracted.nutritionBasis === 'unknown') && (
+                    <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5 text-[11px] font-semibold text-[#526058]">
+                      {t('results.nutrition.basisUnclear')}
+                    </span>
+                  )}
+                </div>
+                {(() => {
+                  const fmtNum = (val: number): string =>
+                    Number.isInteger(val) ? String(val) : String(Math.round(val * 10) / 10);
+                  const isPerServingOnly = result.extracted.nutritionBasis === 'per_serving';
+                  const srv = result.extracted.nutritionPerServing;
+                  const totalSugar = isPerServingOnly
+                    ? srv?.totalSugar
+                    : (result.extracted.totalSugarPer100g ?? result.extracted.sugarPer100g);
+                  const sodiumVal = isPerServingOnly ? srv?.sodiumMg : result.extracted.sodiumMgPer100g;
+                  const addedSugarVal = isPerServingOnly ? srv?.addedSugar : result.extracted.addedSugarPer100g;
+                  const saltVal = isPerServingOnly ? srv?.saltG : result.extracted.saltGPer100g;
+                  const satFatVal = isPerServingOnly ? srv?.saturatedFat : result.extracted.saturatedFatPer100g;
+                  const transFatVal = isPerServingOnly ? srv?.transFat : result.extracted.transFatPer100g;
+                  const cholVal = isPerServingOnly ? srv?.cholesterolMg : result.extracted.cholesterolMgPer100g;
+                  const calVal = isPerServingOnly ? srv?.caloriesKcal : result.extracted.caloriesKcalPer100g;
+                  const proteinVal = isPerServingOnly ? srv?.protein : result.extracted.proteinPer100g;
+                  const fibreVal = isPerServingOnly ? srv?.fibre : result.extracted.fibrePer100g;
+                  const calciumVal = isPerServingOnly ? srv?.calciumMg : result.extracted.calciumMgPer100g;
+                  const ironVal = isPerServingOnly ? srv?.ironMg : result.extracted.ironMgPer100g;
+                  const potassiumVal = isPerServingOnly ? srv?.potassiumMg : result.extracted.potassiumMgPer100g;
+                  return (
+                    <>
+                      <p className="mt-0.5 text-sm text-[#2F3E37] tabular-nums">
+                        {totalSugar !== undefined
+                          ? t('results.nutrition.sugarValue', { value: fmtNum(totalSugar) })
+                          : t('results.nutrition.sugarMissing')}
+                        <span aria-hidden="true"> · </span>
+                        {sodiumVal !== undefined
+                          ? t('results.nutrition.sodiumValue', { value: fmtNum(sodiumVal) })
+                          : t('results.nutrition.sodiumMissing')}
+                      </p>
+                      {(addedSugarVal !== undefined || saltVal !== undefined) && (
+                        <p className="mt-0.5 text-xs font-medium text-[#526058] tabular-nums">
+                          {addedSugarVal !== undefined &&
+                            t('results.nutrition.addedSugarsValue', { value: fmtNum(addedSugarVal) })}
+                          {addedSugarVal !== undefined && saltVal !== undefined && <span aria-hidden="true"> · </span>}
+                          {saltVal !== undefined &&
+                            t('results.nutrition.saltValue', { value: fmtNum(saltVal) })}
+                        </p>
+                      )}
+                      {!isPerServingOnly && result.extracted.sodiumSource === 'derived_from_salt' && (
+                        <p className="mt-1 text-xs leading-relaxed text-[#526058]">
+                          {t('results.nutrition.sodiumDerivedNote')}
+                        </p>
+                      )}
+                      {result.extracted.nutritionBasisNote &&
+                        (result.extracted.nutritionBasis === 'per_serving' ||
+                          !result.extracted.nutritionBasis ||
+                          result.extracted.nutritionBasis === 'unknown') && (
+                        <p className="mt-1 text-xs leading-relaxed text-[#8A5A10]">
+                          {result.extracted.nutritionBasisNote}
+                        </p>
+                      )}
+                      {result.extracted.servingSizeText && (
+                        <p className="mt-1 text-xs font-medium text-[#526058]">
+                          {t('results.nutritionalBenefits.servingContext', {
+                            serving: result.extracted.servingSizeText,
+                          })}
+                        </p>
+                      )}
+                      {(satFatVal !== undefined ||
+                        transFatVal !== undefined ||
+                        cholVal !== undefined ||
+                        calVal !== undefined ||
+                        proteinVal !== undefined ||
+                        fibreVal !== undefined ||
+                        calciumVal !== undefined ||
+                        ironVal !== undefined ||
+                        potassiumVal !== undefined) && (
+                        <div className="mt-2 flex flex-wrap gap-1.5 text-xs text-[#2F3E37] tabular-nums">
+                          {satFatVal !== undefined && (
+                            <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                              {t('profileBuilder.nutrients.saturated_fat.label')}: {fmtNum(satFatVal)} g
+                            </span>
+                          )}
+                          {transFatVal !== undefined && (
+                            <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                              {t('openFoodFacts.metrics.trans_fat')}: {fmtNum(transFatVal)} g
+                            </span>
+                          )}
+                          {cholVal !== undefined && (
+                            <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                              {t('profileBuilder.nutrients.cholesterol.label')}: {fmtNum(cholVal)} mg
+                            </span>
+                          )}
+                          {calVal !== undefined && (
+                            <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                              {t('profileBuilder.nutrients.calories.label')}: {fmtNum(calVal)} kcal
+                            </span>
+                          )}
+                          {proteinVal !== undefined && (
+                            <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                              {t('profileBuilder.nutrients.protein.label')}: {fmtNum(proteinVal)} g
+                            </span>
+                          )}
+                          {fibreVal !== undefined && (
+                            <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                              {t('profileBuilder.nutrients.fibre.label')}: {fmtNum(fibreVal)} g
+                            </span>
+                          )}
+                          {calciumVal !== undefined && (
+                            <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                              {t('results.nutritionalBenefits.nutrientLabels.calcium')}: {fmtNum(calciumVal)} mg
+                            </span>
+                          )}
+                          {ironVal !== undefined && (
+                            <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                              {t('results.nutritionalBenefits.nutrientLabels.iron')}: {fmtNum(ironVal)} mg
+                            </span>
+                          )}
+                          {potassiumVal !== undefined && (
+                            <span className="rounded-md border border-[#DCE2DA] bg-white px-2 py-0.5">
+                              {t('results.nutritionalBenefits.nutrientLabels.potassium')}: {fmtNum(potassiumVal)} mg
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -771,6 +847,12 @@ export default function ResultsScreen({
                       ? t('results.packDetails.unreadableValue')
                       : t('results.packDetails.notDetectedValue'))}
                 </p>
+                {result.extracted.manufacturingDate?.status === 'uncertain' &&
+                  result.extracted.manufacturingDate.note && (
+                  <p className="mt-1 text-[11px] leading-snug text-[#8A5A10]">
+                    {result.extracted.manufacturingDate.note}
+                  </p>
+                )}
               </div>
 
               <div className="rounded-lg border border-[#E3E7E1] bg-white p-3">
@@ -791,6 +873,20 @@ export default function ResultsScreen({
                       ? t('results.packDetails.unreadableValue')
                       : t('results.packDetails.notDetectedValue'))}
                 </p>
+                {result.extracted.shelfLife && result.extracted.shelfLifeSource === 'calculated' && (
+                  <p className="mt-1 text-[11px] leading-snug text-[#526058]">
+                    <span className="font-semibold text-[#8A5308]">
+                      {t('results.packDetails.shelfLifeCalculatedBadge')}
+                    </span>
+                    {' · '}
+                    {t('results.packDetails.shelfLifeCalculatedNote')}
+                  </p>
+                )}
+                {result.extracted.shelfLife && result.extracted.shelfLifeSource === 'printed' && (
+                  <p className="mt-1 text-[11px] text-[#526058]">
+                    {t('results.packDetails.shelfLifePrintedBadge')}
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -1010,7 +1106,8 @@ export default function ResultsScreen({
                       {t(`results.nutritionalBenefits.nutrientLabels.${item.nutrient}`)}
                     </span>
                     <span className="rounded-md border border-[#C5DACA] bg-white px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[#1B2420]">
-                      {item.value} {item.unit} {t('results.nutritionalBenefits.per100gSuffix')}
+                      {item.value} {item.unit}
+                      {item.basis === 'per_100g' ? ` ${t('results.nutritionalBenefits.per100gSuffix')}` : ''}
                     </span>
                   </div>
                   <span
@@ -1150,9 +1247,9 @@ export default function ResultsScreen({
             <p className="mb-2.5 text-xs font-bold uppercase tracking-wide text-[#526058]">
               {t('results.additivesTitle')}
             </p>
-            {result.extracted.additives.length > 0 ? (
+            {displayedAdditives.length > 0 ? (
               <div className="space-y-2">
-                {result.extracted.additives.map((a, i) => (
+                {displayedAdditives.map((a, i) => (
                   <button
                     key={i}
                     type="button"
@@ -1168,7 +1265,9 @@ export default function ResultsScreen({
                     <div className="flex items-center justify-between gap-2">
                       <p className="font-bold">
                         {a.name}
-                        {a.ins ? ` (INS ${a.ins})` : ''}
+                        {a.ins && !new RegExp(`\\bins\\s*-?\\s*${a.ins}\\b`, 'i').test(a.name)
+                          ? ` (INS ${a.ins})`
+                          : ''}
                       </p>
                       {a.functionClass && (
                         <span className="rounded-md border border-black/10 bg-white/80 px-2 py-0.5 text-[11px] font-semibold">

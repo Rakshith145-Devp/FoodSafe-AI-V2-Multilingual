@@ -170,7 +170,11 @@ export function buildSupplementaryScanFromOff(
     ],
   };
 
-  const { findings, verdict } = assess(extracted, profile);
+  const { findings, verdict } = assess(extracted, profile, undefined, {
+    productName: base.productName,
+    productCategories: extracted.productCategory ? [extracted.productCategory] : undefined,
+    offCategories: product.categories,
+  });
   const nutritionalBenefits = evaluateNutritionalBenefits(extracted);
 
   return {

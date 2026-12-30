@@ -75,6 +75,9 @@ export interface SyncedScanRecord {
       kind: 'mfg' | 'packed';
     } | null;
     shelfLife: string | null;
+    shelfLifeSource?: 'printed' | 'calculated' | null;
+    shelfLifeBasis?: string | null;
+    productCategory?: string | null;
     sugarPer100g: number | null;
     sodiumMgPer100g: number | null;
     saturatedFatPer100g: number | null;
@@ -429,6 +432,12 @@ function normalizeExtractedFromRow(raw: unknown): SyncedScanRecord['extracted'] 
         }
       : null,
     shelfLife: toNullStr(ext.shelfLife, 100),
+    shelfLifeSource:
+      ext.shelfLifeSource === 'printed' || ext.shelfLifeSource === 'calculated'
+        ? ext.shelfLifeSource
+        : null,
+    shelfLifeBasis: toNullStr(ext.shelfLifeBasis, 40),
+    productCategory: toNullStr(ext.productCategory, 80),
     sugarPer100g: toNullNum(ext.sugarPer100g),
     sodiumMgPer100g: toNullNum(ext.sodiumMgPer100g),
     saturatedFatPer100g: toNullNum(ext.saturatedFatPer100g),

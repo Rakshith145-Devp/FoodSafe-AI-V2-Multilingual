@@ -10,6 +10,15 @@ export interface VisionAdditive {
   name: string;
 }
 
+export interface VisionNutritionRow {
+  label: string;
+  unit?: string | null;
+  per100g?: number | null;
+  perServing?: number | null;
+  percentRda?: number | null;
+  sourceColumn?: 'per_100g' | 'per_serving' | 'percent_rda' | 'unknown';
+}
+
 export interface VisionExtractionResult {
   productName: string | null;
   rawText: string;
@@ -19,9 +28,22 @@ export interface VisionExtractionResult {
   additives: VisionAdditive[];
   expiryText: string | null;
   expiryIso: string | null;
+  mrpText: string | null;
+  mrpAmount: number | null;
+  manufacturingDateText: string | null;
+  manufacturingDateIso: string | null;
+  manufacturingDateKind: 'mfg' | 'packed' | null;
+  shelfLifeText: string | null;
+  productCategory: string | null;
   sugarPer100g: number | null;
+  totalSugarPer100g: number | null;
+  addedSugarPer100g: number | null;
   sodiumMgPer100g: number | null;
   saltGPer100g: number | null;
+  nutritionBasis: 'per_100g' | 'per_serving' | 'unknown' | null;
+  nutritionBasisNote: string | null;
+  nutritionColumns?: string[];
+  nutritionRows?: VisionNutritionRow[];
   saturatedFatPer100g: number | null;
   transFatPer100g: number | null;
   cholesterolMgPer100g: number | null;
@@ -63,24 +85,27 @@ export const FALLBACK_ATTEMPT_TIMEOUT_MS = 28000;
 export const MAX_TOTAL_VISION_BUDGET_MS = 58000;
 const MIN_ATTEMPT_WINDOW_MS = 8000;
 
-const EXTRACTION_PROMPT = [
+export const EXTRACTION_PROMPT = [
   'You are a precision optical extraction engine for packaged food labels.',
   'Analyze ALL provided photographs together as parts of the SAME food product (for example: front label, ingredient list, allergen notice, nutrition facts table, and expiry/best-before stamp).',
   'Merge findings from every photo into one unified JSON object (e.g. ingredients from one photo, expiry date from another, nutrition facts from another).',
   'Rules:',
   '1. Transcribe only text and values actually visible in the photographs. NEVER guess, infer, extrapolate, or invent missing ingredients, allergens, dates, or nutrition figures.',
-  '2. If a field is absent, cropped, blurry, obscured by glare, or too low-resolution to read reliably, return null (for scalar fields) or [] (for arrays) and list that field category in unreadableFields using one or more of: "productName", "ingredients", "allergens", "additives", "expiry", "nutrition".',
-  '3. Put all readable text from all images in rawText (preserving all printed dates, MFG/PKD/Use By/Expiry/Best Before labels, and batch lines verbatim).',
+  '2. Return null (scalar) or [] (array) when a field is not visible. Add a category to unreadableFields ("productName", "ingredients", "allergens", "additives", "expiry", "manufacturingDate", "shelfLife", "mrp", "nutrition") ONLY when that text IS present in the photo but is blurry, cropped, glared, or obscured. Do NOT add "mrp", "manufacturingDate", or "shelfLife" to unreadableFields merely because that panel or phrase is not printed on the pack.',
+  '3. Put all readable text from all images in rawText (preserving all printed dates, MFG/MFD/PKD/Use By/Expiry/Best Before labels, shelf-life statements, MRP price lines, and Nutrition Facts rows with column headers verbatim using " | " between columns on the same row).',
   '4. Extract ingredients as an ordered list of individual ingredient strings.',
   '5. Extract declaredContains from explicit "Contains:" / allergen statements, and mayContain from "May contain" / "Made in a facility" / "Traces" statements.',
   '6. Extract additives and E-numbers (e.g. code "E322", name "E322 Soya Lecithin" or "Sodium Benzoate").',
-  '7. Carefully distinguish Manufacturing Date (MFG/MFD), Packed On (PKD), and Batch/Lot numbers from Use By, Expiry Date (EXP), and Best Before (BB). NEVER return a manufacturing, packing, or batch date in expiryText or expiryIso. Extract expiryText verbatim including its label if legible (e.g. "Use By November 2027"). Set expiryIso to YYYY-MM-DD when a day is printed, or YYYY-MM when ONLY month and year are printed (NEVER invent day 01). Set both to null if no expiry/use-by/best-before date is legible.',
-  '8. Extract sugarPer100g (g), sodiumMgPer100g (mg), saltGPer100g (g), saturatedFatPer100g (g), transFatPer100g (g), cholesterolMgPer100g (mg), caloriesKcalPer100g (kcal), proteinPer100g (g), fibrePer100g (g), calciumMgPer100g (mg), ironMgPer100g (mg), and potassiumMgPer100g (mg) per 100g/100ml, plus servingSizeText (exact printed serving size like "30 g" or "250 ml") when clearly readable; otherwise null.',
-  '9. If an EAN-8, UPC-A, or EAN-13 product barcode number (8-13 digits under barcode bars—never an FSSAI license or batch number) is clearly legible, return digits only in detectedBarcode; otherwise null.',
-  '10. Report confidence honestly from 0 to 100 reflecting overall legibility and completeness of the label photos.',
+  '7. Carefully distinguish Manufacturing Date (MFG/MFD/D.O.M.), Packed On (PKD/PKG/PCKD/D.O.P.), and Batch/Lot numbers from Use By, Expiry Date (EXP), and Best Before (BB). IGNORE "Manufactured by", "Packed by", "Marketed by", "Distributed by", company addresses, plot/survey numbers, FSSAI/licence/GST/registration/reference numbers, batch/lot codes, FY codes, copyright years, and "Est./Since" years. On Indian/FSSAI labels, numeric dates like 05/07/2027 follow DD/MM/YYYY (day first, then month). NEVER return a manufacturing, packing, or batch date in expiryText or expiryIso. Extract expiryText verbatim including its label if legible (e.g. "EXP 14/05/2027" or "Use By November 2027"). Set expiryIso to YYYY-MM-DD when a day is printed, or YYYY-MM when ONLY month and year are printed (NEVER invent day 01). Set both to null if no expiry/use-by/best-before date is legible. Extract manufacturingDateText, manufacturingDateIso (YYYY-MM-DD or YYYY-MM, never inventing day 01), and manufacturingDateKind ("mfg" or "packed") ONLY when explicitly printed; if uncertain, return null. Never fabricate an expiry date from manufacturing date + shelf life.',
+  '8. Extract shelfLifeText verbatim if a duration statement is printed (e.g. "Best before 12 months from manufacture", "Shelf life: 1 yr", "Consume within 3 days of opening"); otherwise null. Do not calculate or fabricate a missing shelf-life text.',
+  '9. Extract mrpText verbatim (e.g. "MRP ₹125.00 incl. of all taxes") and numeric mrpAmount (e.g. 125) ONLY when clearly legible; otherwise null. Never guess or infer price.',
+  '10. If a concise product category or food type is clearly visible on the pack (e.g. "Mixed Vegetable Pickle", "Instant Noodles", "Mango Juice"), put the category phrase in productCategory (e.g. "Pickle", "Instant Noodles"); otherwise null.',
+  '11. For the Nutrition Facts table, FIRST list exact column headers in nutritionColumns (e.g. ["Per 100 g", "Per serve (15 g)", "% RDA"]) and transcribe each visible row into nutritionRows with { label, unit, per100g, perServing, percentRda, sourceColumn }. Read every row horizontally staying strictly inside each column. NEVER put "% RDA" / "% DV" numbers into grams, mg, or kcal fields. NEVER put "Per serve" / "Per serving" values into "per_100g" / "*Per100g" fields! If a table has ONLY per-serving values (no Per 100 g/ml column), set nutritionBasis to "per_serving", put those numbers ONLY in nutritionRows[].perServing (NOT *Per100g), and set *Per100g scalar fields to null. If column alignment is unclear, set nutritionBasis to "unknown" and return null for uncertain values. Populate *Per100g scalar fields ONLY from the verified "Per 100 g / Per 100 ml" column (nutritionBasis = "per_100g"). Set nutritionBasisNote to the exact printed table header text. CRITICAL: Keep "Total Sugars" (totalSugarPer100g AND sugarPer100g) strictly separate from "Added Sugars" (addedSugarPer100g); NEVER put Added Sugars into totalSugarPer100g or sugarPer100g. Keep "Sodium" (sodiumMgPer100g, in mg — convert g to mg if printed in g) strictly separate from "Salt" (saltGPer100g, in g); NEVER invent sodium from salt or vice versa. Extract saturatedFatPer100g (g), transFatPer100g (g), cholesterolMgPer100g (mg), caloriesKcalPer100g (kcal), proteinPer100g (g), fibrePer100g (g), calciumMgPer100g (mg), ironMgPer100g (mg), and potassiumMgPer100g (mg), plus servingSizeText (exact printed serving size like "30 g" or "250 ml") when clearly readable; otherwise null.',
+  '12. If an EAN-8, UPC-A, or EAN-13 product barcode number (8-13 digits under barcode bars—never an FSSAI license or batch number) is clearly legible, return digits only in detectedBarcode; otherwise null.',
+  '13. Report confidence honestly from 0 to 100 reflecting overall legibility and completeness of the label photos.',
 ].join('\n');
 
-const VISION_INTERACTION_SCHEMA = {
+export const VISION_INTERACTION_SCHEMA = {
   type: 'object',
   properties: {
     productName: {
@@ -89,7 +114,7 @@ const VISION_INTERACTION_SCHEMA = {
     },
     rawText: {
       type: 'string',
-      description: 'Verbatim readable text transcribed across all provided label photographs.',
+      description: 'Verbatim readable text transcribed across all provided label photographs, using " | " between table columns.',
     },
     ingredients: {
       type: 'array',
@@ -120,59 +145,124 @@ const VISION_INTERACTION_SCHEMA = {
     },
     expiryText: {
       type: ['string', 'null'],
-      description: 'Exact printed Use By, Expiry, or Best Before text (never MFG/PKD/Batch), or null if not readable.',
+      description: 'Exact printed Use By, Expiry, or Best Before text (never MFG/PKD/Batch/Address), or null if not readable.',
     },
     expiryIso: {
       type: ['string', 'null'],
       description: 'ISO date YYYY-MM-DD if day is printed, or YYYY-MM if only month and year are printed (do not invent day 01), otherwise null.',
     },
+    mrpText: {
+      type: ['string', 'null'],
+      description: 'Exact printed MRP price line (e.g. "MRP ₹125.00 incl. of all taxes"), or null if absent/unreadable.',
+    },
+    mrpAmount: {
+      type: ['number', 'null'],
+      description: 'Numeric MRP amount if clearly readable (e.g. 125), otherwise null.',
+    },
+    manufacturingDateText: {
+      type: ['string', 'null'],
+      description: 'Exact printed Manufacturing (MFG/MFD) or Packed On (PKD/PKG) text (never "Manufactured by", address, batch, or licence), or null.',
+    },
+    manufacturingDateIso: {
+      type: ['string', 'null'],
+      description: 'ISO date YYYY-MM-DD or YYYY-MM for MFG/PKD (do not invent day 01), otherwise null.',
+    },
+    manufacturingDateKind: {
+      type: ['string', 'null'],
+      description: '"mfg" for manufacturing date, "packed" for packed/packaging date, or null.',
+    },
+    shelfLifeText: {
+      type: ['string', 'null'],
+      description: 'Exact printed shelf-life statement (e.g. "Best before 12 months from mfg"), or null if absent.',
+    },
+    productCategory: {
+      type: ['string', 'null'],
+      description: 'Concise food category printed or plainly indicated on the pack (e.g. "Pickle", "Biscuits"), or null.',
+    },
+    nutritionColumns: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'Exact column headers in left-to-right order (e.g. ["Per serve (15 g)", "Per 100 g", "% RDA"]).',
+    },
+    nutritionRows: {
+      type: 'array',
+      description: 'Row-by-row nutrition table keeping per100g, perServing, and percentRda strictly separated.',
+      items: {
+        type: 'object',
+        properties: {
+          label: { type: 'string', description: 'Nutrient row label verbatim (e.g. "Protein", "Total Sugars", "Sodium").' },
+          unit: { type: ['string', 'null'], description: 'Printed unit ("g", "mg", "kcal", etc.) or null.' },
+          per100g: { type: ['number', 'null'], description: 'Numeric value ONLY from the Per 100 g / Per 100 ml column, or null.' },
+          perServing: { type: ['number', 'null'], description: 'Numeric value ONLY from the Per serve / Per serving column, or null.' },
+          percentRda: { type: ['number', 'null'], description: 'Numeric % RDA / % DV value ONLY from the percentage column, or null.' },
+          sourceColumn: { type: ['string', 'null'], description: '"per_100g", "per_serving", "percent_rda", or "unknown".' },
+        },
+        required: ['label'],
+      },
+    },
     sugarPer100g: {
       type: ['number', 'null'],
-      description: 'Sugars in grams per 100g or 100ml, or null if not stated/unreadable.',
+      description: 'Total sugars (never Added Sugars, never per-serving, never %RDA) in grams per 100g/100ml, or null.',
+    },
+    totalSugarPer100g: {
+      type: ['number', 'null'],
+      description: 'Explicit "Total Sugars" row in grams per 100g/100ml (never Added Sugars, never per-serving, never %RDA), or null.',
+    },
+    addedSugarPer100g: {
+      type: ['number', 'null'],
+      description: 'Explicit "Added Sugars" row in grams per 100g/100ml (never Total Sugars, never per-serving, never %RDA), or null.',
     },
     sodiumMgPer100g: {
       type: ['number', 'null'],
-      description: 'Sodium in mg per 100g or 100ml, or null if not stated/unreadable.',
+      description: 'Explicit "Sodium" row per 100g/100ml converted to mg (never Salt, never per-serving, never %RDA), or null.',
     },
     saltGPer100g: {
       type: ['number', 'null'],
-      description: 'Salt in grams per 100g or 100ml, or null if not stated/unreadable.',
+      description: 'Explicit "Salt" row per 100g/100ml in grams (never Sodium, never per-serving, never %RDA), or null.',
+    },
+    nutritionBasis: {
+      type: ['string', 'null'],
+      description: '"per_100g" ONLY if *Per100g values come from Per 100 g/ml column; "per_serving" if table is serving-only; otherwise "unknown".',
+    },
+    nutritionBasisNote: {
+      type: ['string', 'null'],
+      description: 'Exact printed table header (e.g. "Per 100 g | Per serve (15 g) | % RDA"), or null.',
     },
     saturatedFatPer100g: {
       type: ['number', 'null'],
-      description: 'Saturated fat in grams per 100g or 100ml, or null if not stated/unreadable.',
+      description: 'Saturated fat in grams per 100g/100ml (never per-serving, never %RDA), or null.',
     },
     transFatPer100g: {
       type: ['number', 'null'],
-      description: 'Trans fat in grams per 100g or 100ml, or null if not stated/unreadable. Do not return 0 when missing.',
+      description: 'Trans fat in grams per 100g/100ml (never per-serving, never %RDA). Do not return 0 when missing.',
     },
     cholesterolMgPer100g: {
       type: ['number', 'null'],
-      description: 'Cholesterol in mg per 100g or 100ml, or null if not stated/unreadable.',
+      description: 'Cholesterol in mg per 100g/100ml (never per-serving, never %RDA), or null.',
     },
     caloriesKcalPer100g: {
       type: ['number', 'null'],
-      description: 'Energy/calories in kcal per 100g or 100ml, or null if not stated/unreadable.',
+      description: 'Energy/calories in kcal per 100g/100ml (never per-serving, never %RDA), or null.',
     },
     proteinPer100g: {
       type: ['number', 'null'],
-      description: 'Protein in grams per 100g or 100ml, or null if not stated/unreadable.',
+      description: 'Protein in grams per 100g/100ml (never per-serving, never %RDA), or null.',
     },
     fibrePer100g: {
       type: ['number', 'null'],
-      description: 'Dietary fibre/fiber in grams per 100g or 100ml, or null if not stated/unreadable.',
+      description: 'Dietary fibre/fiber in grams per 100g/100ml (never per-serving, never %RDA), or null.',
     },
     calciumMgPer100g: {
       type: ['number', 'null'],
-      description: 'Calcium in mg per 100g or 100ml, or null if not stated/unreadable.',
+      description: 'Calcium in mg per 100g/100ml (never per-serving, never %RDA), or null.',
     },
     ironMgPer100g: {
       type: ['number', 'null'],
-      description: 'Iron in mg per 100g or 100ml, or null if not stated/unreadable.',
+      description: 'Iron in mg per 100g/100ml (never per-serving, never %RDA), or null.',
     },
     potassiumMgPer100g: {
       type: ['number', 'null'],
-      description: 'Potassium in mg per 100g or 100ml, or null if not stated/unreadable.',
+      description: 'Potassium in mg per 100g/100ml (never per-serving, never %RDA), or null.',
     },
     servingSizeText: {
       type: ['string', 'null'],
@@ -189,7 +279,7 @@ const VISION_INTERACTION_SCHEMA = {
     unreadableFields: {
       type: 'array',
       items: { type: 'string' },
-      description: 'Field categories that were missing, obscured, or unreadable.',
+      description: 'Field categories that are present in the photo but blurry, cropped, or obscured.',
     },
     notes: {
       type: 'array',
@@ -209,41 +299,77 @@ const VISION_INTERACTION_SCHEMA = {
   ],
 };
 
-const VISION_GENERATE_CONTENT_SCHEMA = {
+export const VISION_GENERATE_CONTENT_SCHEMA = {
   type: Type.OBJECT,
   properties: {
-    productName: { type: Type.STRING, nullable: true },
-    rawText: { type: Type.STRING },
-    ingredients: { type: Type.ARRAY, items: { type: Type.STRING } },
-    declaredContains: { type: Type.ARRAY, items: { type: Type.STRING } },
-    mayContain: { type: Type.ARRAY, items: { type: Type.STRING } },
+    productName: { type: Type.STRING, nullable: true, description: 'Product name visible on the packaging, or null if not visible/readable.' },
+    rawText: { type: Type.STRING, description: 'Verbatim readable text transcribed across all provided label photographs, using " | " between table columns.' },
+    ingredients: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'Individual ingredients in label order, or empty array if unreadable.' },
+    declaredContains: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'Explicitly declared allergens from Contains/Allergen statements.' },
+    mayContain: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'Cross-contamination allergens from May Contain / facility warnings.' },
     additives: {
       type: Type.ARRAY,
+      description: 'Visible E-numbers and food additives.',
       items: {
         type: Type.OBJECT,
         properties: { code: { type: Type.STRING }, name: { type: Type.STRING } },
         required: ['code', 'name'],
       },
     },
-    expiryText: { type: Type.STRING, nullable: true },
-    expiryIso: { type: Type.STRING, nullable: true },
-    sugarPer100g: { type: Type.NUMBER, nullable: true },
-    sodiumMgPer100g: { type: Type.NUMBER, nullable: true },
-    saltGPer100g: { type: Type.NUMBER, nullable: true },
-    saturatedFatPer100g: { type: Type.NUMBER, nullable: true },
-    transFatPer100g: { type: Type.NUMBER, nullable: true },
-    cholesterolMgPer100g: { type: Type.NUMBER, nullable: true },
-    caloriesKcalPer100g: { type: Type.NUMBER, nullable: true },
-    proteinPer100g: { type: Type.NUMBER, nullable: true },
-    fibrePer100g: { type: Type.NUMBER, nullable: true },
-    calciumMgPer100g: { type: Type.NUMBER, nullable: true },
-    ironMgPer100g: { type: Type.NUMBER, nullable: true },
-    potassiumMgPer100g: { type: Type.NUMBER, nullable: true },
-    servingSizeText: { type: Type.STRING, nullable: true },
-    detectedBarcode: { type: Type.STRING, nullable: true },
-    confidence: { type: Type.NUMBER },
-    unreadableFields: { type: Type.ARRAY, items: { type: Type.STRING } },
-    notes: { type: Type.ARRAY, items: { type: Type.STRING } },
+    expiryText: { type: Type.STRING, nullable: true, description: 'Exact printed Use By, Expiry, or Best Before text (never MFG/PKD/Batch/Address), or null if not readable.' },
+    expiryIso: { type: Type.STRING, nullable: true, description: 'ISO date YYYY-MM-DD if day is printed, or YYYY-MM if only month and year are printed (do not invent day 01), otherwise null.' },
+    mrpText: { type: Type.STRING, nullable: true, description: 'Exact printed MRP price line (e.g. "MRP ₹125.00 incl. of all taxes"), or null if absent/unreadable.' },
+    mrpAmount: { type: Type.NUMBER, nullable: true, description: 'Numeric MRP amount if clearly readable (e.g. 125), otherwise null.' },
+    manufacturingDateText: { type: Type.STRING, nullable: true, description: 'Exact printed Manufacturing (MFG/MFD) or Packed On (PKD/PKG) text (never "Manufactured by", address, batch, or licence), or null.' },
+    manufacturingDateIso: { type: Type.STRING, nullable: true, description: 'ISO date YYYY-MM-DD or YYYY-MM for MFG/PKD (do not invent day 01), otherwise null.' },
+    manufacturingDateKind: { type: Type.STRING, nullable: true, description: '"mfg" for manufacturing date, "packed" for packed/packaging date, or null.' },
+    shelfLifeText: { type: Type.STRING, nullable: true, description: 'Exact printed shelf-life statement (e.g. "Best before 12 months from mfg"), or null if absent.' },
+    productCategory: { type: Type.STRING, nullable: true, description: 'Concise food category printed or plainly indicated on the pack (e.g. "Pickle", "Biscuits"), or null.' },
+    nutritionColumns: {
+      type: Type.ARRAY,
+      items: { type: Type.STRING },
+      description: 'Exact column headers in left-to-right order (e.g. ["Per serve (15 g)", "Per 100 g", "% RDA"]).',
+    },
+    nutritionRows: {
+      type: Type.ARRAY,
+      description: 'Row-by-row nutrition table keeping per100g, perServing, and percentRda strictly separated.',
+      items: {
+        type: Type.OBJECT,
+        properties: {
+          label: { type: Type.STRING, description: 'Nutrient row label verbatim.' },
+          unit: { type: Type.STRING, nullable: true, description: 'Printed unit ("g", "mg", "kcal", etc.) or null.' },
+          per100g: { type: Type.NUMBER, nullable: true, description: 'Numeric value ONLY from Per 100 g / Per 100 ml column, or null.' },
+          perServing: { type: Type.NUMBER, nullable: true, description: 'Numeric value ONLY from Per serve / Per serving column, or null.' },
+          percentRda: { type: Type.NUMBER, nullable: true, description: 'Numeric % RDA / % DV value ONLY from percentage column, or null.' },
+          sourceColumn: { type: Type.STRING, nullable: true, description: '"per_100g", "per_serving", "percent_rda", or "unknown".' },
+        },
+        required: ['label'],
+      },
+    },
+    sugarPer100g: { type: Type.NUMBER, nullable: true, description: 'Total sugars (never Added Sugars, never per-serving, never %RDA) in grams per 100g/100ml, or null.' },
+    totalSugarPer100g: { type: Type.NUMBER, nullable: true, description: 'Explicit "Total Sugars" row in grams per 100g/100ml (never Added Sugars, never per-serving, never %RDA), or null.' },
+    addedSugarPer100g: { type: Type.NUMBER, nullable: true, description: 'Explicit "Added Sugars" row in grams per 100g/100ml (never Total Sugars, never per-serving, never %RDA), or null.' },
+    sodiumMgPer100g: { type: Type.NUMBER, nullable: true, description: 'Explicit "Sodium" row per 100g/100ml converted to mg (never Salt, never per-serving, never %RDA), or null.' },
+    saltGPer100g: { type: Type.NUMBER, nullable: true, description: 'Explicit "Salt" row per 100g/100ml in grams (never Sodium, never per-serving, never %RDA), or null.' },
+    nutritionBasis: { type: Type.STRING, nullable: true, description: '"per_100g" ONLY if *Per100g values come from Per 100 g/ml column; "per_serving" if table is serving-only; otherwise "unknown".' },
+    nutritionBasisNote: { type: Type.STRING, nullable: true, description: 'Exact printed table header (e.g. "Per 100 g | Per serve (15 g) | % RDA"), or null.' },
+    saturatedFatPer100g: { type: Type.NUMBER, nullable: true, description: 'Saturated fat in grams per 100g/100ml (never per-serving, never %RDA), or null.' },
+    transFatPer100g: { type: Type.NUMBER, nullable: true, description: 'Trans fat in grams per 100g/100ml (never per-serving, never %RDA). Do not return 0 when missing.' },
+    cholesterolMgPer100g: { type: Type.NUMBER, nullable: true, description: 'Cholesterol in mg per 100g/100ml (never per-serving, never %RDA), or null.' },
+    caloriesKcalPer100g: { type: Type.NUMBER, nullable: true, description: 'Energy/calories in kcal per 100g/100ml (never per-serving, never %RDA), or null.' },
+    proteinPer100g: { type: Type.NUMBER, nullable: true, description: 'Protein in grams per 100g/100ml (never per-serving, never %RDA), or null.' },
+    fibrePer100g: { type: Type.NUMBER, nullable: true, description: 'Dietary fibre/fiber in grams per 100g/100ml (never per-serving, never %RDA), or null.' },
+    calciumMgPer100g: { type: Type.NUMBER, nullable: true, description: 'Calcium in mg per 100g/100ml (never per-serving, never %RDA), or null.' },
+    ironMgPer100g: { type: Type.NUMBER, nullable: true, description: 'Iron in mg per 100g/100ml (never per-serving, never %RDA), or null.' },
+    potassiumMgPer100g: { type: Type.NUMBER, nullable: true, description: 'Potassium in mg per 100g/100ml (never per-serving, never %RDA), or null.' },
+    servingSizeText: { type: Type.STRING, nullable: true, description: 'Printed serving size text (e.g. "30 g", "1 cup (240 ml)"), or null if not stated.' },
+    detectedBarcode: { type: Type.STRING, nullable: true, description: 'Digits-only EAN/UPC barcode number if clearly readable under a barcode, otherwise null.' },
+    confidence: {
+      type: Type.NUMBER,
+      description: 'Overall extraction confidence percentage as an integer from 0 to 100 (e.g. 92 for sharp text, not 0-1).',
+    },
+    unreadableFields: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'Field categories that are present in the photo but blurry, cropped, or obscured.' },
+    notes: { type: Type.ARRAY, items: { type: Type.STRING }, description: 'Factual notes about image legibility or missing label panels.' },
   },
   required: [
     'rawText',
@@ -355,6 +481,14 @@ export function normalizeVisionPayload(raw: unknown): VisionExtractionResult {
   const expiryIsoRaw = cleanNullableString(obj.expiryIso);
   const expiryIso = expiryIsoRaw && /^\d{4}-\d{2}(?:-\d{2})?$/.test(expiryIsoRaw) ? expiryIsoRaw : null;
 
+  const mfgIsoRaw = cleanNullableString(obj.manufacturingDateIso);
+  const manufacturingDateIso = mfgIsoRaw && /^\d{4}-\d{2}(?:-\d{2})?$/.test(mfgIsoRaw) ? mfgIsoRaw : null;
+  const mfgKindRaw = cleanNullableString(obj.manufacturingDateKind)?.toLowerCase() ?? null;
+  const manufacturingDateKind: 'mfg' | 'packed' | null =
+    mfgKindRaw === 'mfg' || mfgKindRaw === 'packed' ? mfgKindRaw : null;
+  const mrpAmountRaw = cleanNullableNumber(obj.mrpAmount);
+  const mrpAmount = mrpAmountRaw !== null && mrpAmountRaw > 0 && mrpAmountRaw <= 50000 ? mrpAmountRaw : null;
+
   const rawBarcode = cleanNullableString(obj.detectedBarcode)?.replace(/[\s-]/g, '') ?? null;
   let detectedBarcode: string | null = null;
   if (rawBarcode && /^\d{8,13}$/.test(rawBarcode) && [8, 12, 13].includes(rawBarcode.length)) {
@@ -402,9 +536,51 @@ export function normalizeVisionPayload(raw: unknown): VisionExtractionResult {
     additives,
     expiryText: cleanNullableString(obj.expiryText),
     expiryIso,
-    sugarPer100g: cleanNullableNumber(obj.sugarPer100g),
+    mrpText: cleanNullableString(obj.mrpText),
+    mrpAmount,
+    manufacturingDateText: cleanNullableString(obj.manufacturingDateText),
+    manufacturingDateIso,
+    manufacturingDateKind,
+    shelfLifeText: cleanNullableString(obj.shelfLifeText),
+    productCategory: cleanNullableString(obj.productCategory),
+    sugarPer100g: cleanNullableNumber(obj.totalSugarPer100g) ?? cleanNullableNumber(obj.sugarPer100g),
+    totalSugarPer100g: cleanNullableNumber(obj.totalSugarPer100g),
+    addedSugarPer100g: cleanNullableNumber(obj.addedSugarPer100g),
     sodiumMgPer100g: cleanNullableNumber(obj.sodiumMgPer100g),
     saltGPer100g: cleanNullableNumber(obj.saltGPer100g),
+    nutritionBasis: (() => {
+      const b = cleanNullableString(obj.nutritionBasis)?.toLowerCase() ?? null;
+      return b === 'per_100g' || b === 'per_serving' || b === 'unknown' ? b : null;
+    })(),
+    nutritionBasisNote: cleanNullableString(obj.nutritionBasisNote),
+    ...(Array.isArray(obj.nutritionColumns)
+      ? { nutritionColumns: cleanStringArray(obj.nutritionColumns, 8) }
+      : {}),
+    ...(Array.isArray(obj.nutritionRows)
+      ? {
+          nutritionRows: obj.nutritionRows
+            .filter((r): r is Record<string, unknown> => Boolean(r && typeof r === 'object'))
+            .map((r) => {
+              const label = cleanNullableString(r.label);
+              if (!label) return null;
+              const srcRaw = cleanNullableString(r.sourceColumn)?.toLowerCase();
+              const sourceColumn: VisionNutritionRow['sourceColumn'] =
+                srcRaw === 'per_100g' || srcRaw === 'per_serving' || srcRaw === 'percent_rda' || srcRaw === 'unknown'
+                  ? srcRaw
+                  : 'unknown';
+              return {
+                label,
+                unit: cleanNullableString(r.unit),
+                per100g: cleanNullableNumber(r.per100g),
+                perServing: cleanNullableNumber(r.perServing),
+                percentRda: cleanNullableNumber(r.percentRda),
+                sourceColumn,
+              } satisfies VisionNutritionRow;
+            })
+            .filter((r): r is NonNullable<typeof r> => r !== null)
+            .slice(0, 30),
+        }
+      : {}),
     saturatedFatPer100g: cleanNullableNumber(obj.saturatedFatPer100g),
     transFatPer100g: cleanNullableNumber(obj.transFatPer100g),
     cholesterolMgPer100g: cleanNullableNumber(obj.cholesterolMgPer100g),
@@ -578,6 +754,15 @@ export type VisionAttemptExecutor = (
   timeoutMs: number
 ) => Promise<VisionExtractionResult>;
 
+export function buildGenerateContentConfig(abortSignal?: AbortSignal) {
+  return {
+    systemInstruction: EXTRACTION_PROMPT,
+    responseMimeType: 'application/json' as const,
+    responseSchema: VISION_GENERATE_CONTENT_SCHEMA,
+    ...(abortSignal ? { abortSignal } : {}),
+  };
+}
+
 function createSdkExecutor(apiKey: string): VisionAttemptExecutor {
   const ai = new GoogleGenAI({
     apiKey,
@@ -636,18 +821,14 @@ function createSdkExecutor(apiKey: string): VisionAttemptExecutor {
         },
       })),
       {
-        text: `${EXTRACTION_PROMPT}\n\n${userCountNote}`,
+        text: `${userCountNote} Extract all readable label fields into JSON.`,
       },
     ];
 
     const response = await ai.models.generateContent({
       model: attempt.model,
       contents: { parts },
-      config: {
-        responseMimeType: 'application/json',
-        responseSchema: VISION_GENERATE_CONTENT_SCHEMA,
-        abortSignal: signal,
-      },
+      config: buildGenerateContentConfig(signal),
     });
 
     const text = stripJsonFences(response.text ?? '');

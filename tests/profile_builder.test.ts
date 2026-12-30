@@ -96,7 +96,7 @@ describe('Personalised Health & Dietary Profile Builder', () => {
     assert.deepEqual(PREDEFINED_ALLERGY_IDS, ['milk', 'soy', 'peanuts', 'gluten']);
     assert.deepEqual(PREDEFINED_DIET_IDS, ['vegan', 'lactose-free', 'gluten-free']);
     assert.deepEqual(PREDEFINED_HEALTH_IDS, ['diabetes', 'hypertension', 'heart_disease']);
-    assert.deepEqual(BUILDER_CATEGORIES, ['allergy', 'diet', 'health_condition']);
+    assert.deepEqual(BUILDER_CATEGORIES, ['allergy', 'diet', 'health_condition', 'food_avoid']);
 
     let profile = baseProfile();
 

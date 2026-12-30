@@ -187,11 +187,14 @@ export function evaluateLabelCompleteness(result: ScanResult): LabelCompleteness
       : lowClarity || unreadableSet.has('mrp')
         ? 'unreadable'
         : 'not_detected',
-    manufacturingDate: extracted.manufacturingDate
-      ? 'detected'
-      : lowClarity || unreadableSet.has('manufacturingdate')
+    manufacturingDate:
+      extracted.manufacturingDate?.status === 'uncertain'
         ? 'unreadable'
-        : 'not_detected',
+        : extracted.manufacturingDate
+          ? 'detected'
+          : lowClarity || unreadableSet.has('manufacturingdate')
+            ? 'unreadable'
+            : 'not_detected',
     shelfLife: extracted.shelfLife
       ? 'detected'
       : lowClarity || unreadableSet.has('shelflife')

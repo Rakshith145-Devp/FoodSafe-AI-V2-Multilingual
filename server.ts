@@ -170,7 +170,9 @@ export function createApp(opts?: CreateAppOptions) {
     message: 'Too many explanation requests in one minute. Please wait a moment and try again.',
   });
 
-  // Rate-limit Vision POST before parsing up to 25 MB of base64 image JSON; all other routes are capped at 1 MB.
+  // Rate-limit Vision POST before parsing JSON. Express allows up to 25 MB for local/Render hosts,
+  // while Vercel Functions enforce a 4.5 MB platform request-body limit before Express runs.
+  // All other API routes are capped at 1 MB.
   app.use(
     '/api/scan/vision',
     (req, res, next) => (req.method === 'POST' ? visionRateLimiter(req, res, next) : next()),

@@ -266,6 +266,9 @@ interface CloudSyncRecordDto {
       kind: 'mfg' | 'packed';
     } | null;
     shelfLife?: string | null;
+    shelfLifeSource?: 'printed' | 'calculated' | null;
+    shelfLifeBasis?: string | null;
+    productCategory?: string | null;
     sugarPer100g?: number | null;
     sodiumMgPer100g?: number | null;
     saturatedFatPer100g?: number | null;
@@ -411,6 +414,11 @@ export function hydrateScanFromCloudDto(dto: CloudSyncRecordDto, profile: Profil
         }
       : undefined,
     shelfLife: toOptStr(extDto.shelfLife),
+    ...(extDto.shelfLifeSource === 'printed' || extDto.shelfLifeSource === 'calculated'
+      ? { shelfLifeSource: extDto.shelfLifeSource }
+      : {}),
+    ...(toOptStr(extDto.shelfLifeBasis) ? { shelfLifeBasis: toOptStr(extDto.shelfLifeBasis) } : {}),
+    ...(toOptStr(extDto.productCategory) ? { productCategory: toOptStr(extDto.productCategory) } : {}),
     sugarPer100g: toOptNum(extDto.sugarPer100g),
     sodiumMgPer100g: toOptNum(extDto.sodiumMgPer100g),
     saturatedFatPer100g: toOptNum(extDto.saturatedFatPer100g),
@@ -438,7 +446,13 @@ export function hydrateScanFromCloudDto(dto: CloudSyncRecordDto, profile: Profil
   const hasHistoricalFindings = Array.isArray(dto.findings) && dto.findings.length > 0;
   const assessed = hasHistoricalFindings
     ? null
-    : assess(reconstructedExtracted, profile, confidence);
+    : assess(reconstructedExtracted, profile, confidence, {
+        productName: dto.productName,
+        productCategories: reconstructedExtracted.productCategory
+          ? [reconstructedExtracted.productCategory]
+          : undefined,
+        offCategories: dto.openFoodFacts?.categories,
+      });
   const nutritionalBenefits = evaluateNutritionalBenefits(reconstructedExtracted, confidence);
 
   return {

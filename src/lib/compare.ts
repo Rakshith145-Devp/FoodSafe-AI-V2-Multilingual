@@ -125,8 +125,16 @@ export function compareProducts(
   const onlyACodes = addCodesA.filter((c) => !addSetB.has(normalizeToken(c)));
   const onlyBCodes = addCodesB.filter((c) => !addSetA.has(normalizeToken(c)));
 
-  const evalA = assess(productA.extracted, profile, productA.ocrConfidence);
-  const evalB = assess(productB.extracted, profile, productB.ocrConfidence);
+  const evalA = assess(productA.extracted, profile, productA.ocrConfidence, {
+    productName: productA.productName,
+    productCategories: productA.extracted.productCategory ? [productA.extracted.productCategory] : undefined,
+    offCategories: productA.openFoodFacts?.categories,
+  });
+  const evalB = assess(productB.extracted, profile, productB.ocrConfidence, {
+    productName: productB.productName,
+    productCategories: productB.extracted.productCategory ? [productB.extracted.productCategory] : undefined,
+    offCategories: productB.openFoodFacts?.categories,
+  });
 
   const completenessA = productA.extracted.analysisCompleteness ?? 'complete';
   const completenessB = productB.extracted.analysisCompleteness ?? 'complete';

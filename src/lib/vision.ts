@@ -1,4 +1,5 @@
 import type { VisionExtraction } from '@/types';
+import { VERCEL_SAFE_VISION_JSON_BYTES, measureVisionPayloadBytes } from '@/lib/imaging';
 
 export interface VisionUploadImage {
   mimeType: string;
@@ -16,12 +17,20 @@ export class VisionApiError extends Error {
   }
 }
 
+const PAYLOAD_TOO_LARGE_MESSAGE =
+  'Uploaded photos exceed the 4 MB cloud upload limit. Try fewer or closer photos, or use on-device OCR.';
+
 export async function extractWithGeminiVision(
   images: VisionUploadImage[],
   externalSignal?: AbortSignal
 ): Promise<{ extraction: VisionExtraction; model: string }> {
   if (externalSignal?.aborted) {
     throw new VisionApiError(0, 'CANCELLED', 'Scan cancelled.');
+  }
+
+  const payloadBytes = measureVisionPayloadBytes(images);
+  if (payloadBytes > VERCEL_SAFE_VISION_JSON_BYTES) {
+    throw new VisionApiError(413, 'PAYLOAD_TOO_LARGE', PAYLOAD_TOO_LARGE_MESSAGE);
   }
 
   const controller = new AbortController();
@@ -64,6 +73,9 @@ export async function extractWithGeminiVision(
   try {
     payload = (await response.json()) as typeof payload;
   } catch {
+    if (response.status === 413) {
+      throw new VisionApiError(413, 'PAYLOAD_TOO_LARGE', PAYLOAD_TOO_LARGE_MESSAGE);
+    }
     throw new VisionApiError(
       response.status,
       'INVALID_SERVER_RESPONSE',

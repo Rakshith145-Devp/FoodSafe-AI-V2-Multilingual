@@ -201,6 +201,7 @@ export default function ProfileBuilderSection({
   const healthCustom = customEntries.filter(
     (c) => c.category === 'health_condition' || c.category === 'nutrition_goal'
   );
+  const foodAvoidCustom = customEntries.filter((c) => c.category === 'food_avoid');
 
   const allergyLabel = (id: AllergenId): { label: string; desc: string } =>
     CORE_ALLERGY_SET.has(id)
@@ -444,10 +445,10 @@ export default function ProfileBuilderSection({
         )}
       </Card>
 
-      {/* Unified Custom Entry Action */}
+      {/* Unified Custom Entry Action (also lists saved non-allergen foods to avoid) */}
       <Card className="p-6">
         <SectionTitle
-          noMargin
+          noMargin={foodAvoidCustom.length === 0}
           icon={<SlidersHorizontal className="h-5 w-5 text-[#1E4D3B]" />}
           title={t('profileBuilder.unifiedCustomTitle')}
           subtitle={t('profileBuilder.unifiedCustomSubtitle')}
@@ -462,6 +463,24 @@ export default function ProfileBuilderSection({
             </button>
           }
         />
+
+        {foodAvoidCustom.length > 0 && (
+          <div className="mt-4 space-y-2.5 border-t border-[#ECEFE9] pt-4">
+            <p className="text-xs font-bold uppercase tracking-wide text-[#526058]">
+              {t('profileBuilder.customEntriesHeading', { count: foodAvoidCustom.length })}
+            </p>
+            <div className="space-y-2.5">
+              {foodAvoidCustom.map((entry) => (
+                <CustomEntryCard
+                  key={entry.id}
+                  entry={entry}
+                  onEdit={() => openEditEditor(entry)}
+                  onDelete={() => handleDeleteCustom(entry.id)}
+                />
+              ))}
+            </div>
+          </div>
+        )}
       </Card>
 
       {/* Custom Entry Builder Modal */}
