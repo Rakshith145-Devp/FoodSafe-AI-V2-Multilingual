@@ -31,7 +31,7 @@ export async function extractWithGeminiVision(
   const timer = setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, 45000);
+  }, 68000);
 
   let response: Response;
   try {
@@ -46,7 +46,7 @@ export async function extractWithGeminiVision(
       if (externalSignal?.aborted && !timedOut) {
         throw new VisionApiError(0, 'CANCELLED', 'Scan cancelled.');
       }
-      throw new VisionApiError(504, 'CLIENT_TIMEOUT', 'Gemini Vision request took too long.');
+      throw new VisionApiError(504, 'CLIENT_TIMEOUT', 'Gemini Vision request took too long over the current connection.');
     }
     throw new VisionApiError(0, 'NETWORK_ERROR', 'Could not reach the Gemini Vision server.');
   } finally {

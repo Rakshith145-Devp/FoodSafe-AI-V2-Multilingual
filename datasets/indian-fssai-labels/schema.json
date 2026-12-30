@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Indian FSSAI Food Label Annotation Record",
+  "type": "object",
+  "required": [
+    "productId",
+    "imageId",
+    "imageCategory",
+    "imagePath",
+    "exactLabelText",
+    "ingredients",
+    "declaredAllergens",
+    "possibleCrossContact",
+    "additives",
+    "expiryDate",
+    "sugarPer100g",
+    "sodiumMgPer100g",
+    "imageQuality",
+    "source",
+    "verificationStatus"
+  ],
+  "properties": {
+    "productId": { "type": "string", "minLength": 1 },
+    "imageId": { "type": "string", "minLength": 1 },
+    "imageCategory": { "type": "string", "enum": ["ingredient", "nutrition", "expiry"] },
+    "imagePath": { "type": "string", "pattern": "^images/(ingredient|nutrition|expiry)/" },
+    "exactLabelText": { "type": "string" },
+    "ingredients": { "type": "array", "items": { "type": "string" } },
+    "declaredAllergens": {
+      "type": "array",
+      "items": { "type": "string", "enum": ["milk", "soy", "peanuts", "gluten"] }
+    },
+    "possibleCrossContact": { "type": "array", "items": { "type": "string" } },
+    "additives": { "type": "array", "items": { "type": "string" } },
+    "expiryDate": {
+      "type": ["object", "null"],
+      "properties": {
+        "printedText": { "type": "string" },
+        "isoDate": { "type": ["string", "null"], "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "labelType": { "type": "string", "enum": ["use_by", "expiry", "best_before"] }
+      }
+    },
+    "sugarPer100g": { "type": ["number", "null"], "minimum": 0 },
+    "sodiumMgPer100g": { "type": ["number", "null"], "minimum": 0 },
+    "imageQuality": {
+      "type": "string",
+      "enum": ["clear", "glare", "blurry", "low_light", "skewed"]
+    },
+    "source": { "type": "string" },
+    "verificationStatus": {
+      "type": "string",
+      "enum": ["unverified", "verified_by_human"]
+    }
+  }
+}

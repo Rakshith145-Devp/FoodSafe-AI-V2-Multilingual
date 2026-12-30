@@ -1,51 +1,9 @@
 import type { ReactNode } from 'react';
-import { AlertTriangle, CheckCircle2, ChevronDown, Globe, ShieldAlert } from 'lucide-react';
+import { ChevronDown, Globe } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { SUPPORTED_LANGUAGES } from '@/i18n/languages';
+import { VERDICT_STYLE, cn } from '@/lib/uiUtils';
 import type { LanguageCode, Verdict } from '@/types';
-
-export const cn = (...parts: Array<string | false | undefined | null>) => parts.filter(Boolean).join(' ');
-
-export const VERDICT_STYLE: Record<
-  Verdict,
-  {
-    surface: string;
-    border: string;
-    text: string;
-    badgeBg: string;
-    badgeText: string;
-    icon: typeof CheckCircle2;
-    dot: string;
-  }
-> = {
-  danger: {
-    surface: 'bg-[#FDF3F2]',
-    border: 'border-[#F2C9C5]',
-    text: 'text-[#8F201B]',
-    badgeBg: 'bg-[#B91C1C]',
-    badgeText: 'text-white',
-    icon: ShieldAlert,
-    dot: 'bg-[#B91C1C]',
-  },
-  caution: {
-    surface: 'bg-[#FEF9EC]',
-    border: 'border-[#F3DA9E]',
-    text: 'text-[#8A5308]',
-    badgeBg: 'bg-[#B45309]',
-    badgeText: 'text-white',
-    icon: AlertTriangle,
-    dot: 'bg-[#D97706]',
-  },
-  safe: {
-    surface: 'bg-[#EEF5F0]',
-    border: 'border-[#C5DACA]',
-    text: 'text-[#1E4D3B]',
-    badgeBg: 'bg-[#1E4D3B]',
-    badgeText: 'text-white',
-    icon: CheckCircle2,
-    dot: 'bg-[#2D6A4F]',
-  },
-};
 
 export function BrandLogo({ className }: { className?: string }) {
   return (
@@ -105,22 +63,24 @@ export function SectionTitle({
   title,
   subtitle,
   action,
+  noMargin = false,
 }: {
   icon?: ReactNode;
   title: string;
   subtitle?: string;
   action?: ReactNode;
+  noMargin?: boolean;
 }) {
   return (
-    <div className="mb-4 flex items-start justify-between gap-4">
-      <div className="min-w-0">
-        <div className="flex items-center gap-2">
+    <div className={noMargin ? '' : 'mb-4'}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           {icon}
           <h3 className="font-display text-base font-bold text-[#1B2420] sm:text-lg">{title}</h3>
         </div>
-        {subtitle ? <p className="mt-1 text-sm leading-relaxed text-[#526058]">{subtitle}</p> : null}
+        {action ? <div className="shrink-0">{action}</div> : null}
       </div>
-      {action ? <div className="shrink-0">{action}</div> : null}
+      {subtitle ? <p className="mt-1.5 text-sm leading-relaxed text-[#526058]">{subtitle}</p> : null}
     </div>
   );
 }
@@ -168,20 +128,4 @@ export function LanguageSelector({
       />
     </div>
   );
-}
-
-export function formatDate(iso: string, locale?: string): string {
-  try {
-    return new Date(iso).toLocaleDateString(locale, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-  } catch {
-    return new Date(iso).toLocaleDateString(undefined, {
-      year: 'numeric',
-      month: 'short',
-      day: 'numeric',
-    });
-  }
 }

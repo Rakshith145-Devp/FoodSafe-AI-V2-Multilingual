@@ -99,15 +99,16 @@ function overlaps(spans: Array<[number, number]>, start: number, end: number): b
 }
 
 const CONTEXT_PATTERNS: Array<{ kind: Exclude<DateCandidateKind, 'unlabelled'>; re: RegExp }> = [
-  { kind: 'use_by', re: /\b(?:best\s+)?(?:use\s*by|use\s*before|consume\s*(?:before|by))(?:\s*(?:date|dt\.?))?\b/gi },
-  { kind: 'expiry', re: /\b(?:date\s+of\s+expiry|exp(?:iry|ires?)?(?:\s*(?:date|dt\.?))?|valid\s*(?:till|until|upto|up\s*to))\b/gi },
-  { kind: 'best_before', re: /\b(?:best\s*before(?:\s*end)?|b\.?\s*b\.?(?:\s*(?:date|dt\.?|e))?)\b/gi },
-  { kind: 'mfg', re: /\b(?:date\s+of\s+manufacture|mfg\.?(?:\s*(?:date|dt\.?))?|mfd\.?(?:\s*(?:date|dt\.?))?|manuf(?:actured|acturing)?(?:\s*(?:date|on))?|prod(?:uction)?\.?\s*(?:date)?)\b/gi },
-  { kind: 'packed', re: /\b(?:date\s+of\s+packing|pkd\.?(?:\s*(?:date|dt\.?))?|pkg\.?(?:\s*(?:date|dt\.?))?|packed(?:\s*(?:on|date))?|packaging\s*date|bottled\s*on)\b/gi },
+  { kind: 'use_by', re: /\b(?:best\s+)?(?:use\s*by|u\.?\s*s\.?\s*e\.?\s*b\.?\s*y\.?|use\s*before|consume\s*(?:before|by))(?:\s*(?:date|dt\.?))?\b/gi },
+  { kind: 'expiry', re: /\b(?:date\s+of\s+expiry|e\.?\s*x\.?\s*p\.?(?:iry|ires?)?(?:\s*(?:date|dt\.?))?|valid\s*(?:till|until|upto|up\s*to))\b/gi },
+  { kind: 'best_before', re: /\b(?:best\s*before(?:\s*end)?|b\.?\s*[/]?\s*b\.?(?:\s*(?:date|dt\.?|e))?)\b/gi },
+  { kind: 'mfg', re: /\b(?:date\s+of\s+manufacture|m\.?\s*f\.?\s*[gd]\.?(?:\s*(?:date|dt\.?))?|manuf(?:actured|acturing)?(?:\s*(?:date|dt\.?|on))?|prod(?:uction)?\.?\s*(?:date|dt\.?)?)\b/gi },
+  { kind: 'packed', re: /\b(?:date\s+of\s+packing|p\.?\s*k\.?\s*[dg]\.?(?:\s*(?:date|dt\.?))?|packed(?:\s*(?:on|date|dt\.?))?|pack(?:aging|ing)?\s*(?:date|dt\.?)|bottled\s*on)\b/gi },
   { kind: 'batch', re: /\b(?:batch(?:\s*(?:no\.?|#))?|b\.?\s*no\.?|lot(?:\s*(?:no\.?|#))?|l\.?\s*no\.?|lic(?:ence|ense)?\.?\s*no\.?|fssai|iso)\b/gi },
 ];
 
-const EXPIRY_CONTEXT_RE = /\b(?:best\s*before(?:\s*end)?|b\.?\s*b\.?(?:\s*date|e)?|use\s*by|use\s*before|consume\s*(?:before|by)|exp(?:iry|ires?)?(?:\s*(?:date|dt\.?))?|date\s+of\s+expiry|valid\s*(?:till|until|upto|up\s*to))\b/i;
+const EXPIRY_CONTEXT_RE = /\b(?:best\s*before(?:\s*end)?|b\.?\s*[/]?\s*b\.?(?:\s*(?:date|dt\.?|e))?|use\s*by|u\.?\s*s\.?\s*e\.?\s*b\.?\s*y\.?|use\s*before|consume\s*(?:before|by)|e\.?\s*x\.?\s*p\.?(?:iry|ires?)?(?:\s*(?:date|dt\.?))?|date\s+of\s+expiry|valid\s*(?:till|until|upto|up\s*to))\b/i;
+const MFG_PACKED_CONTEXT_RE = /\b(?:date\s+of\s+manufacture|m\.?\s*f\.?\s*[gd]\.?|manuf(?:actured|acturing)?|prod(?:uction)?\.?\s*date|date\s+of\s+packing|p\.?\s*k\.?\s*[dg]\.?|packed|pack(?:aging|ing)?\s*(?:date|dt\.?)|bottled\s*on)\b/i;
 
 function classifyWindow(
   text: string,
@@ -124,7 +125,7 @@ function classifyWindow(
   const lastNewline = slice.lastIndexOf('\n');
   const sameLineSlice = lastNewline >= 0 ? slice.slice(lastNewline + 1) : slice;
   // Prefer same-line context if it has a keyword; otherwise also check immediate previous header line
-  const candidatesSlice = EXPIRY_CONTEXT_RE.test(sameLineSlice) || /\b(?:mfg|mfd|pkd|packed|batch|lot)\b/i.test(sameLineSlice)
+  const candidatesSlice = EXPIRY_CONTEXT_RE.test(sameLineSlice) || MFG_PACKED_CONTEXT_RE.test(sameLineSlice) || /\b(?:batch|lot)\b/i.test(sameLineSlice)
     ? sameLineSlice
     : slice;
 
@@ -328,8 +329,8 @@ export function extractDateCandidates(rawText: string): DateCandidate[] {
       const year = toTwoDigitYear(yy);
       if (!hasFourDigitYear) {
         const hasSep = /['/-]/.test(m[0]);
-        const nearby = text.slice(Math.max(0, start - 36), start);
-        if (yy < 20 || yy > 45 || (!hasSep && !EXPIRY_CONTEXT_RE.test(nearby) && !/\b(?:mfg|mfd|pkd|packed)\b/i.test(nearby))) {
+        const nearby = text.slice(Math.max(0, start - 40), start);
+        if (yy < 20 || yy > 45 || (!hasSep && !EXPIRY_CONTEXT_RE.test(nearby) && !MFG_PACKED_CONTEXT_RE.test(nearby))) {
           continue;
         }
       }
@@ -361,8 +362,8 @@ export function extractDateCandidates(rawText: string): DateCandidate[] {
       const yy = Number(m[2]);
       const year = toTwoDigitYear(yy);
       if (!hasFourDigitYear) {
-        const nearby = text.slice(Math.max(0, start - 36), start);
-        if (yy < 20 || yy > 45 || (!EXPIRY_CONTEXT_RE.test(nearby) && !/\b(?:mfg|mfd|pkd|packed)\b/i.test(nearby))) {
+        const nearby = text.slice(Math.max(0, start - 40), start);
+        if (yy < 20 || yy > 45 || (!EXPIRY_CONTEXT_RE.test(nearby) && !MFG_PACKED_CONTEXT_RE.test(nearby))) {
           continue;
         }
       }
@@ -392,8 +393,75 @@ export function extractDateCandidates(rawText: string): DateCandidate[] {
       const year = Number(m[1]);
       const month = Number(m[2]);
       if (month < 1 || month > 12) continue;
-      const nearby = text.slice(Math.max(0, start - 36), start);
-      if (!EXPIRY_CONTEXT_RE.test(nearby) && !/\b(?:mfg|mfd|pkd|packed)\b/i.test(nearby)) continue;
+      const nearby = text.slice(Math.max(0, start - 40), start);
+      if (!EXPIRY_CONTEXT_RE.test(nearby) && !MFG_PACKED_CONTEXT_RE.test(nearby)) continue;
+      occupied.push([start, end]);
+      rawMatches.push({
+        raw: m[0],
+        year,
+        month,
+        precision: 'month',
+        iso: `${year}-${pad2(month)}`,
+        start,
+        end,
+      });
+    }
+  }
+
+  // 6. Contextual space-separated numeric dates when OCR drops slashes (e.g. "EXP: 14 05 2027", "MFG 11 2025")
+  {
+    const re = /\b(\d{1,2})\s+(\d{1,2})\s+(20\d{2})\b/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      const start = m.index;
+      const end = start + m[0].length;
+      if (overlaps(occupied, start, end)) continue;
+      const nearby = text.slice(Math.max(0, start - 28), start).split('\n').pop() ?? '';
+      if (!EXPIRY_CONTEXT_RE.test(nearby) && !MFG_PACKED_CONTEXT_RE.test(nearby)) continue;
+      const a = Number(m[1]);
+      const b = Number(m[2]);
+      const year = Number(m[3]);
+      let day: number;
+      let month: number;
+      if (a > 12 && b >= 1 && b <= 12) {
+        day = a;
+        month = b;
+      } else if (b > 12 && a >= 1 && a <= 12) {
+        month = a;
+        day = b;
+      } else if (a >= 1 && a <= 12 && b >= 1 && b <= 12) {
+        day = a;
+        month = b;
+      } else {
+        continue;
+      }
+      if (!isValidYmd(year, month, day)) continue;
+      occupied.push([start, end]);
+      rawMatches.push({
+        raw: m[0],
+        year,
+        month,
+        day,
+        precision: 'day',
+        iso: `${year}-${pad2(month)}-${pad2(day)}`,
+        start,
+        end,
+      });
+    }
+  }
+
+  {
+    const re = /\b(\d{1,2})\s+(20\d{2})\b/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(text)) !== null) {
+      const start = m.index;
+      const end = start + m[0].length;
+      if (overlaps(occupied, start, end)) continue;
+      const nearby = text.slice(Math.max(0, start - 24), start).split('\n').pop() ?? '';
+      if (!EXPIRY_CONTEXT_RE.test(nearby) && !MFG_PACKED_CONTEXT_RE.test(nearby)) continue;
+      const month = Number(m[1]);
+      const year = Number(m[2]);
+      if (month < 1 || month > 12 || year < 2000 || year > 2099) continue;
       occupied.push([start, end]);
       rawMatches.push({
         raw: m[0],
@@ -415,7 +483,7 @@ export function extractDateCandidates(rawText: string): DateCandidate[] {
     const prevEnd = i > 0 ? rawMatches[i - 1].end : 0;
     const { kind, labelPrefix, isDualMfgExp, dualPairKinds } = classifyWindow(text, cur.start, cur.end, prevEnd);
     const displayRaw =
-      labelPrefix && (kind === 'use_by' || kind === 'expiry' || kind === 'best_before')
+      labelPrefix && (kind === 'use_by' || kind === 'expiry' || kind === 'best_before' || kind === 'mfg' || kind === 'packed')
         ? `${labelPrefix} ${cur.raw}`
         : cur.raw;
 
@@ -802,3 +870,95 @@ export function resolveVisionExpiry(
 
   return textResult;
 }
+
+export function parseMrp(rawText: string): ExtractedLabel['mrp'] | undefined {
+  if (!rawText) return undefined;
+  const lines = rawText.split(/\r?\n/);
+  const mrpHeaderRe = /\b(?:m\.?\s*r\.?\s*p\.?|max(?:imum)?\.?\s*retail\s*price)\b/i;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const headerMatch = mrpHeaderRe.exec(line);
+    if (!headerMatch) continue;
+
+    // Inspect from MRP header onward on this line (and short next line if wrapped)
+    const combinedTail = [
+      line.slice(headerMatch.index + headerMatch[0].length),
+      lines[i + 1] ?? '',
+    ]
+      .join(' ')
+      .slice(0, 72);
+
+    // Strip optional "(Incl. of all taxes)" notice between MRP label and amount
+    const cleanedTail = combinedTail.replace(/\(\s*incl\.?[^)]*\)/gi, ' ');
+
+    const explicitCurrencyMatch = cleanedTail.match(
+      /(?:₹|rs\.?|inr|\?(?=\s*\d)|[f]\s*(?=\d))\s*[:.-]?\s*(\d{1,5}(?:[.,]\d{1,2})?)\s*(?:\/-)?(?!\s*[/.-]\s*\d)/i
+    );
+    const fallbackNumMatch = explicitCurrencyMatch
+      ? null
+      : cleanedTail.match(
+          /^\s*[:=.-]*\s*(\d{1,5}(?:\.\d{1,2})?)\s*(?:\/-)?(?!\s*[/.-]\s*\d)(?!\s*(?:g|kg|ml|mg|l|kcal|%|months?|days?|years?)\b)/i
+        );
+
+    const match = explicitCurrencyMatch ?? fallbackNumMatch;
+    if (!match) continue;
+
+    const numericRaw = match[1].replace(/,/g, '.');
+    const amount = Number(numericRaw);
+    if (!Number.isFinite(amount) || amount <= 0 || amount > 50000) continue;
+
+    // Avoid mistaking a bare year like 2025/2026 for a price when no currency or /- is present
+    if (
+      !explicitCurrencyMatch &&
+      !/\/-|\.\d{2}/.test(match[0]) &&
+      amount >= 2000 &&
+      amount <= 2099
+    ) {
+      continue;
+    }
+
+    const formatted = Number.isInteger(amount) ? String(amount) : amount.toFixed(2);
+    return {
+      text: `₹${formatted}`,
+      amount,
+      currency: 'INR',
+    };
+  }
+
+  return undefined;
+}
+
+export function parseShelfLife(rawText: string): string | undefined {
+  if (!rawText) return undefined;
+  const patterns = [
+    /\b(?:best\s*before(?:\s*end)?|b\.?\s*[/]?\s*b\.?)\s*(?:within\s+)?(\d{1,3}|six|nine|twelve|eighteen|twenty[\s-]?four)\s+(days?|weeks?|months?|years?)(?:\s+from\s+(?:the\s+)?(?:date\s+of\s+)?(?:mfg\.?|manufacturing|manufacture|pkd\.?|pkg\.?|packing|packaging))?/i,
+    /\bshelf\s*life\s*[:.-]?\s*(\d{1,3}|six|nine|twelve|eighteen|twenty[\s-]?four)\s+(days?|weeks?|months?|years?)(?:\s+from\s+(?:the\s+)?(?:date\s+of\s+)?(?:mfg\.?|manufacturing|manufacture|pkd\.?|pkg\.?|packing|packaging))?/i,
+    /\b(?:use|consume)\s+within\s+(\d{1,3}|six|nine|twelve|eighteen|twenty[\s-]?four)\s+(days?|weeks?|months?|years?)(?:\s+from\s+(?:the\s+)?(?:date\s+of\s+)?(?:mfg\.?|manufacturing|manufacture|pkd\.?|pkg\.?|packing|packaging|opening))?/i,
+  ];
+
+  for (const re of patterns) {
+    const m = re.exec(rawText);
+    if (m && m[0]) {
+      return m[0].replace(/\s+/g, ' ').replace(/[.,;:\s]+$/, '').trim();
+    }
+  }
+  return undefined;
+}
+
+export function extractManufacturingDate(
+  candidates?: ExtractedLabel['expiry']['candidates']
+): ExtractedLabel['manufacturingDate'] | undefined {
+  if (!candidates || candidates.length === 0) return undefined;
+  const mfg = candidates.find((c) => c.kind === 'mfg');
+  const packed = candidates.find((c) => c.kind === 'packed');
+  const chosen = mfg ?? packed;
+  if (!chosen) return undefined;
+  return {
+    text: chosen.raw,
+    iso: chosen.iso,
+    precision: chosen.precision,
+    kind: chosen.kind === 'packed' ? 'packed' : 'mfg',
+  };
+}
+

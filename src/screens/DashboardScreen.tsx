@@ -5,20 +5,37 @@ import {
   History,
   Leaf,
   Lightbulb,
+  RefreshCw,
   ScanLine,
   ShieldCheck,
   UserRound,
+  WifiOff,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import dashboardHeroImg from '@/assets/images/dashboard_hero_pantry_1797313084609.jpg';
+import { PWAInstallButton } from '@/components/PWAInstallButton';
 import { translateTimeAgo } from '@/lib/i18nFormatters';
+import {
+  countActiveProfileRules,
+  getCustomProfileEntries,
+  getEffectiveAllergies,
+  getEffectiveDiets,
+  getEffectiveHealthConditions,
+} from '@/lib/profileBuilder';
 import { Card, SectionTitle, VerdictBadge } from '@/lib/ui';
-import type { AuthUser, Profile, ScanResult, TabId } from '@/types';
+import { cn } from '@/lib/uiUtils';
+import type { AuthUser, ConnectionMode, Profile, ScanResult, TabId } from '@/types';
 
 interface Props {
   profile: Profile;
   user: AuthUser | null;
   history: ScanResult[];
+  connectionMode: ConnectionMode;
+  localOnlyMode: boolean;
+  syncConsent: boolean;
+  pendingSyncCount: number;
+  isSyncing: boolean;
+  onSyncNow: () => void;
   onNavigate: (tab: TabId) => void;
   onOpenResult: (id: string) => void;
   onOpenAuth: () => void;
@@ -35,6 +52,12 @@ export default function DashboardScreen({
   profile,
   user,
   history,
+  connectionMode,
+  localOnlyMode,
+  syncConsent,
+  pendingSyncCount,
+  isSyncing,
+  onSyncNow,
   onNavigate,
   onOpenResult,
   onOpenAuth,
@@ -62,10 +85,57 @@ export default function DashboardScreen({
   const dailyTip = Array.isArray(tips) && tips.length > 0 ? tips[dayIndex % tips.length] : '';
 
   const recentScans = history.slice(0, 4);
-  const hasProfile = profile.allergies.length + profile.diets.length + profile.health.length > 0;
+  const counts = countActiveProfileRules(profile);
+  const hasProfile = counts.total > 0;
+  const effAllergies = getEffectiveAllergies(profile);
+  const effDiets = getEffectiveDiets(profile);
+  const effHealth = getEffectiveHealthConditions(profile);
+  const customEntries = getCustomProfileEntries(profile);
 
   return (
     <div className="space-y-6">
+      {connectionMode === 'offline-local' && (
+        <Card className="border-[#F3DA9E] bg-[#FEF9EC] p-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="flex items-start gap-3">
+              <WifiOff className="mt-0.5 h-5 w-5 shrink-0 text-[#B45309]" />
+              <div>
+                <p className="text-sm font-bold text-[#8A5308]">
+                  {localOnlyMode ? t('connectivity.localOnlyBannerTitle') : t('connectivity.offlineBannerTitle')}
+                </p>
+                <p className="mt-0.5 text-xs leading-relaxed text-[#7A4907]">
+                  {localOnlyMode ? t('connectivity.localOnlyBannerBody') : t('connectivity.offlineBannerBody')}
+                </p>
+                {syncConsent && pendingSyncCount > 0 && (
+                  <p className="mt-1.5 text-xs font-semibold text-[#8A5308]">
+                    {t('connectivity.pausedWithQueue', { count: pendingSyncCount })}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {connectionMode !== 'offline-local' && syncConsent && pendingSyncCount > 0 && (
+        <Card className="border-[#C5DACA] bg-[#EEF5F0] p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-xs font-semibold text-[#1E4D3B]">
+              {t('connectivity.syncPending', { count: pendingSyncCount })}
+            </p>
+            <button
+              type="button"
+              onClick={onSyncNow}
+              disabled={isSyncing}
+              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#1E4D3B] px-3 py-1 text-xs font-semibold text-white transition hover:bg-[#163A2C] disabled:opacity-60"
+            >
+              <RefreshCw className={cn('h-3.5 w-3.5', isSyncing && 'animate-spin')} />
+              <span>{isSyncing ? t('connectivity.syncing') : t('connectivity.syncNow')}</span>
+            </button>
+          </div>
+        </Card>
+      )}
+
       <Card className="overflow-hidden">
         <div className="grid grid-cols-1 items-stretch lg:grid-cols-12">
           <div className="flex flex-col justify-between p-6 sm:p-8 lg:col-span-7">
@@ -96,6 +166,7 @@ export default function DashboardScreen({
                 <History className="h-4 w-4 shrink-0 text-[#3B5E4C]" />
                 <span>{t('dashboard.viewHistoryCta')}</span>
               </button>
+              <PWAInstallButton compact />
               <button
                 type="button"
                 onClick={() => onNavigate('about')}
@@ -147,35 +218,59 @@ export default function DashboardScreen({
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#526058]">
                   <span className="tabular-nums font-medium text-[#1B2420]">
-                    {t('dashboard.profileAllergiesCount', { count: profile.allergies.length })}
+                    {t('dashboard.profileAllergiesCount', { count: counts.allergiesCount })}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums font-medium text-[#1B2420]">
-                    {t('dashboard.profileDietsCount', { count: profile.diets.length })}
+                    {t('dashboard.profileDietsCount', { count: counts.dietsCount })}
                   </span>
                   <span aria-hidden="true">·</span>
                   <span className="tabular-nums font-medium text-[#1B2420]">
-                    {t('dashboard.profileHealthCount', { count: profile.health.length })}
+                    {t('dashboard.profileHealthCount', { count: counts.healthCount })}
                   </span>
                 </div>
 
                 <div className="space-y-2 border-t border-[#ECEFE9] pt-3 text-sm">
-                  {profile.allergies.length > 0 && (
+                  {effAllergies.length > 0 && (
                     <p className="text-[#526058]">
                       <span className="font-semibold text-[#1B2420]">{t('profile.allergiesTitle')}: </span>
-                      {profile.allergies.map((a) => t(`profile.allergens.${a}.label`)).join(', ')}
+                      {effAllergies
+                        .map((a) =>
+                          a === 'milk' || a === 'soy' || a === 'peanuts' || a === 'gluten'
+                            ? t(`profile.allergens.${a}.label`)
+                            : t(`profileBuilder.allergies.${a}`)
+                        )
+                        .join(', ')}
                     </p>
                   )}
-                  {profile.diets.length > 0 && (
+                  {effDiets.length > 0 && (
                     <p className="text-[#526058]">
                       <span className="font-semibold text-[#1B2420]">{t('profile.dietsTitle')}: </span>
-                      {profile.diets.map((d) => t(`profile.diets.${d}.label`)).join(', ')}
+                      {effDiets
+                        .map((d) =>
+                          d === 'vegan' || d === 'lactose-free' || d === 'gluten-free'
+                            ? t(`profile.diets.${d}.label`)
+                            : t(`profileBuilder.diets.${d}`)
+                        )
+                        .join(', ')}
                     </p>
                   )}
-                  {profile.health.length > 0 && (
+                  {effHealth.length > 0 && (
                     <p className="text-[#526058]">
                       <span className="font-semibold text-[#1B2420]">{t('profile.healthTitle')}: </span>
-                      {profile.health.map((h) => t(`profile.health.${h}.label`)).join(', ')}
+                      {effHealth
+                        .map((h) =>
+                          h === 'diabetes' || h === 'hypertension' || h === 'heart_disease'
+                            ? t(`profile.health.${h}.label`)
+                            : t(`profileBuilder.health.${h}`)
+                        )
+                        .join(', ')}
+                    </p>
+                  )}
+                  {customEntries.length > 0 && (
+                    <p className="text-[#526058]">
+                      <span className="font-semibold text-[#1B2420]">{t('profileBuilder.customSummaryLabel')}: </span>
+                      {customEntries.map((c) => c.name).join(', ')}
                     </p>
                   )}
                 </div>
