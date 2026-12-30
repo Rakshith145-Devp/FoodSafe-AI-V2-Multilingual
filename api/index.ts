@@ -1,5 +1,5 @@
 import type http from 'node:http';
-import { createApp } from '../server.ts';
+import { createApp } from '../server-dist/index.mjs';
 
 // Single source of truth: reuses the exact Express app defined in server.ts
 // with zero duplicate route handlers, zero extra listeners, and untouched
